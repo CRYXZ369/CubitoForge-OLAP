@@ -6,6 +6,7 @@ import {
   FolderOpen,
   Loader2,
   Server,
+  Sparkles,
   X,
 } from "lucide-react";
 import { pickSqlFileDialog } from "../lib/tauriApi";
@@ -18,6 +19,7 @@ export function ConnectionModal() {
     isConnecting,
     error,
     clearError,
+    loadDemoCube,
     loadSqlFile,
     connectPostgres,
     schema,
@@ -272,6 +274,37 @@ export function ConnectionModal() {
               </button>
             </form>
           )}
+
+          {/* 1-click Built-in Demo */}
+          <div className="mt-5 border-t border-[#E2DED5] pt-4">
+            <button
+              type="button"
+              disabled={isConnecting}
+              onClick={() => void loadDemoCube()}
+              className="flex w-full items-center justify-between gap-3 rounded-xl border border-[#F2A65A]/70 bg-[#F2A65A]/15 px-4 py-3 text-left transition hover:border-[#B85A12] hover:bg-[#F2A65A]/25 disabled:opacity-50"
+            >
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#B85A12] text-white">
+                  {isConnecting ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-4 w-4" />
+                  )}
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-[#14213D]">
+                    Probar Demo Integrada (Librerías Atenea · 720 ventas)
+                  </div>
+                  <div className="text-[11px] text-[#4A5568]">
+                    Esquema estrella/copo de nieve real en PostgreSQL embebido con 1 clic
+                  </div>
+                </div>
+              </div>
+              <span className="shrink-0 rounded-md bg-[#14213D] px-2.5 py-1 text-[11px] font-semibold text-[#F7F6F2]">
+                Abrir Demo
+              </span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

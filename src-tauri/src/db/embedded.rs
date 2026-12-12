@@ -38,7 +38,7 @@ impl EmbeddedPostgresManager {
         if self.instance.is_none() {
             let settings = SettingsBuilder::new()
                 .temporary(true)
-                .timeout(Some(Duration::from_secs(60)))
+                .timeout(Some(Duration::from_secs(120)))
                 .build();
             self.instance = Some(PostgreSQL::new(settings));
         }
@@ -68,7 +68,20 @@ impl EmbeddedPostgresManager {
         sql_path: &Path,
     ) -> Result<(DbConnection, Vec<String>), OlapError> {
         let raw_sql = tokio::fs::read_to_string(sql_path).await?;
-        let sanitized = sanitize_psql_script(&raw_sql);
+        let file_name = sql_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("script.sql");
+        self.load_sql_content(&raw_sql, file_name).await
+    }
+
+    /// Creates a clean database from an in-memory SQL script, executes it, and returns a live connection.
+    pub async fn load_sql_content(
+        &mut self,
+        raw_sql: &str,
+        source_name: &str,
+    ) -> Result<(DbConnection, Vec<String>), OlapError> {
+        let sanitized = sanitize_psql_script(raw_sql);
 
         self.db_counter += 1;
         let db_name = format!("cubo_forge_{}", self.db_counter);
@@ -89,11 +102,7 @@ impl EmbeddedPostgresManager {
             .map_err(|e| OlapError::EmbeddedPostgres(e.to_string()))?;
 
         let url = pg.settings().url(&db_name);
-        let file_name = sql_path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("script.sql");
-        let label = format!("Embedded PostgreSQL ({file_name})");
+        let label = format!("Embedded PostgreSQL ({source_name})");
 
         let conn = connect_url(&url, label, db_name, true).await?;
 
@@ -164,9 +173,10 @@ pub fn sanitize_psql_script(raw_sql: &str) -> SanitizedSqlScript {
 
 fn is_database_bootstrap_line(trimmed_line: &str) -> bool {
     let upper = trimmed_line.to_ascii_uppercase();
-    let is_db_stmt =
-        upper.starts_with("CREATE DATABASE ") || upper.starts_with("DROP DATABASE ");
-    // Only strip single-line CREATE/DROP DATABASE statements to avoid breaking multi-line syntax.
+    let is_db_stmt = upper.starts_with("CREATE DATABASE ")
+        || upper.starts_with("DROP DATABASE ")
+        || upper.starts_with("ALTER DATABASE ");
+    // Only strip single-line CREATE/DROP/ALTER DATABASE statements to avoid breaking multi-line syntax.
     is_db_stmt && trimmed_line.trim_end().ends_with(';')
 }
 
@@ -270,10 +280,11 @@ mod tests {
 
     #[test]
     fn strips_create_and_drop_database_lines() {
-        let input = "DROP DATABASE IF EXISTS demo;\nCREATE DATABASE demo;\n\\connect demo\nCREATE TABLE t(id int);\n";
+        let input = "DROP DATABASE IF EXISTS demo;\nCREATE DATABASE demo;\nALTER DATABASE demo OWNER TO postgres;\n\\connect demo\nCREATE TABLE t(id int);\n";
         let res = sanitize_psql_script(input);
         assert!(!res.sql.contains("CREATE DATABASE"));
         assert!(!res.sql.contains("DROP DATABASE"));
+        assert!(!res.sql.contains("ALTER DATABASE"));
         assert!(!res.sql.contains("\\connect"));
         assert!(res.sql.contains("CREATE TABLE t(id int);"));
         assert_eq!(res.warnings.len(), 2);

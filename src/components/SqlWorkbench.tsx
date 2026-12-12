@@ -5,6 +5,7 @@ import {
   Box,
   Check,
   Copy,
+  Download,
   Link2,
   Loader2,
   Maximize2,
@@ -15,6 +16,7 @@ import {
   Unlink,
 } from "lucide-react";
 import { useMemo, useState } from "react";
+import { downloadCsv } from "../lib/csvExport";
 import { useOlapStore } from "../store/olapStore";
 
 export function SqlWorkbench() {
@@ -230,12 +232,38 @@ export function SqlWorkbench() {
           ) : sqlResult ? (
             <>
               <div className="flex items-center justify-between border-b border-[#E2DED5] bg-[#FDFCF9] px-3 py-1.5 text-[11px] text-[#4A5568]">
-                <span>
-                  <strong className="text-[#14213D]">{sqlResult.rowCount}</strong> fila(s) ·{" "}
-                  <span className="font-mono font-semibold text-[#2F5D8A]">
-                    {sqlResult.executionMs} ms
+                <div className="flex items-center gap-2">
+                  <span>
+                    <strong className="text-[#14213D]">{sqlResult.rowCount}</strong> fila(s) ·{" "}
+                    <span className="font-mono font-semibold text-[#2F5D8A]">
+                      {sqlResult.executionMs} ms
+                    </span>
                   </span>
-                </span>
+                  {sqlResult.rows.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        downloadCsv(
+                          "cubitoforge_sql_result.csv",
+                          sqlResult.columns,
+                          sqlResult.rows.map((r) =>
+                            r.map((cell) =>
+                              cell === null || cell === undefined
+                                ? ""
+                                : typeof cell === "object"
+                                  ? JSON.stringify(cell)
+                                  : (cell as string | number | boolean),
+                            ),
+                          ),
+                        )
+                      }
+                      className="flex items-center gap-1 rounded border border-[#E2DED5] bg-white px-1.5 py-0.5 text-[10px] font-medium text-[#14213D] hover:border-[#2F5D8A] hover:text-[#2F5D8A]"
+                    >
+                      <Download className="h-2.5 w-2.5" />
+                      CSV
+                    </button>
+                  )}
+                </div>
                 {sqlResult.mappedCells && sqlResult.mappedCells.length > 0 ? (
                   <span className="font-medium text-[#B85A12]">
                     Mapeado a Cubo 3D ({sqlResult.mappedCells.length} celdas)

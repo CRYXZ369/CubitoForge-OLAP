@@ -32,6 +32,11 @@ export async function pickSqlFileDialog(): Promise<string | null> {
   return typeof selected === "string" ? selected : null;
 }
 
+export async function loadDemoCube(): Promise<LoadSourceResponse> {
+  assertTauri();
+  return invoke<LoadSourceResponse>("load_demo_cube");
+}
+
 export async function loadSqlFile(path: string): Promise<LoadSourceResponse> {
   assertTauri();
   return invoke<LoadSourceResponse>("load_sql_file", { path });

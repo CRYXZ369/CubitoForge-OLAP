@@ -1,0 +1,81 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Release tag (e.g. v0.1.0)"
+        required: true
+        default: "v0.1.0"
+
+permissions:
+  contents: write
+
+jobs:
+  publish-tauri:
+    name: Build Installer (${{ matrix.platform }})
+    runs-on: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            args: "--bundles msi,nsis"
+          - platform: ubuntu-22.04
+            args: "--bundles deb,rpm,appimage"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev \
+            pkg-config \
+            rpm
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build and upload Tauri bundles
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ inputs.tag_name || github.ref_name }}
+          releaseName: "CubitoForge OLAP ${{ inputs.tag_name || github.ref_name }}"
+          releaseBody: |
+            ## CubitoForge OLAP ${{ inputs.tag_name || github.ref_name }}
+
+            ### Descargas por plataforma
+            - **Windows (64-bit)**: descarga el instalador `.exe` (NSIS) o `.msi`.
+            - **Ubuntu / Debian**: descarga el paquete `.deb` (`sudo apt install ./CubitoForge*.deb`) o el `.AppImage`.
+            - **Fedora / RHEL**: descarga el paquete `.rpm` (`sudo dnf install ./CubitoForge*.rpm`) o el `.AppImage`.
+            - **Demo integrada**: abre la aplicación y pulsa **Abrir Demo** para explorar 720 ventas OLAP en 3D sin configurar PostgreSQL externo.
+          releaseDraft: false
+          prerelease: false
+          args: ${{ matrix.args }}

@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { Table } from "lucide-react";
+import { Download, Table } from "lucide-react";
+import { downloadCsv } from "../lib/csvExport";
 import { useOlapStore } from "../store/olapStore";
 
 export function PivotTable2D() {
@@ -94,15 +95,46 @@ export function PivotTable2D() {
     );
   }
 
+  const handleExportCsv = () => {
+    if (!pivotModel) return;
+    const headers = [
+      `${pivotModel.xTitle} \\ ${pivotModel.yTitle}`,
+      ...pivotModel.yLabels,
+      "Total",
+    ];
+    const bodyRows = pivotModel.xLabels.map((xl) => [
+      xl,
+      ...pivotModel.yLabels.map((yl) => pivotModel.matrix.get(`${xl}|||${yl}`) ?? 0),
+      pivotModel.rowTotals.get(xl) ?? 0,
+    ]);
+    const totalRow = [
+      "Total General",
+      ...pivotModel.yLabels.map((yl) => pivotModel.colTotals.get(yl) ?? 0),
+      pivotModel.grandTotal,
+    ];
+    downloadCsv("cubitoforge_pivot.csv", headers, [...bodyRows, totalRow]);
+  };
+
   return (
     <div className="flex h-full flex-col bg-white text-[#14213D]">
       {/* Header & Z-layer slice pills */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2DED5] bg-[#FDFCF9] px-4 py-2.5">
-        <div className="text-xs">
-          <span className="font-semibold text-[#14213D]">Tabla Dinámica 2D</span>
-          <span className="ml-2 text-[#4A5568]">
-            {pivotModel.xTitle} × {pivotModel.yTitle} ({pivotModel.measureLabel})
-          </span>
+        <div className="flex items-center gap-3 text-xs">
+          <div>
+            <span className="font-semibold text-[#14213D]">Tabla Dinámica 2D</span>
+            <span className="ml-2 text-[#4A5568]">
+              {pivotModel.xTitle} × {pivotModel.yTitle} ({pivotModel.measureLabel})
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            className="flex items-center gap-1 rounded-md border border-[#E2DED5] bg-white px-2 py-0.5 text-[11px] font-medium text-[#14213D] hover:border-[#2F5D8A] hover:text-[#2F5D8A]"
+            title="Exportar tabla dinámica a CSV"
+          >
+            <Download className="h-3 w-3" />
+            Exportar CSV
+          </button>
         </div>
 
         {pivotModel.zLabels.length > 0 && (

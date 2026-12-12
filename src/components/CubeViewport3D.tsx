@@ -32,6 +32,9 @@ interface NormalizedCubeView {
 }
 
 const STEP = 1.45;
+const SPHERE_GEO = new THREE.SphereGeometry(0.5, 24, 24);
+const HALO_GEO = new THREE.SphereGeometry(0.5, 14, 14);
+const SLAB_GEO = new THREE.BoxGeometry(STEP * 0.94, STEP * 0.94, STEP * 0.94);
 
 function interpolateProfessorHeatColor(t: number): string {
   const clamped = Math.max(0, Math.min(1, t));
@@ -108,13 +111,13 @@ function DataSphere({
   return (
     <group position={position}>
       <mesh
+        geometry={SPHERE_GEO}
         onPointerOver={handleOver}
         onPointerOut={handleOut}
         onClick={handleClick}
         scale={[activeDiameter, activeDiameter, activeDiameter]}
         renderOrder={2}
       >
-        <sphereGeometry args={[0.5, 28, 28]} />
         <meshPhysicalMaterial
           color={color}
           roughness={0.18}
@@ -130,10 +133,10 @@ function DataSphere({
 
       {(isSelected || isHovered) && (
         <mesh
+          geometry={HALO_GEO}
           raycast={() => null}
           scale={[activeDiameter * 1.16, activeDiameter * 1.16, activeDiameter * 1.16]}
         >
-          <sphereGeometry args={[0.5, 18, 18]} />
           <meshBasicMaterial
             color={isSelected ? "#B85A12" : "#14213D"}
             wireframe
@@ -370,11 +373,11 @@ function CubeLatticeScene({
           cell.isSubtotal ? null : (
             <mesh
               key={`slab-${idx}`}
+              geometry={SLAB_GEO}
               position={[px, py, pz]}
               raycast={() => null}
               renderOrder={1}
             >
-              <boxGeometry args={[STEP * 0.94, STEP * 0.94, STEP * 0.94]} />
               <meshPhysicalMaterial
                 color="#8EC5FF"
                 transparent

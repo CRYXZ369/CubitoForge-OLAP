@@ -1,21 +1,27 @@
-import { useMemo } from "react";
+import { Suspense, lazy, useMemo } from "react";
 import {
   AlertCircle,
   Box,
   Columns2,
   Database,
   Layers,
+  Loader2,
   Network,
   Table,
   Terminal,
 } from "lucide-react";
 import { ConnectionModal } from "./components/ConnectionModal";
-import { CubeViewport3D } from "./components/CubeViewport3D";
 import { OlapSidebar } from "./components/OlapSidebar";
 import { PivotTable2D } from "./components/PivotTable2D";
 import { SchemaDrawer } from "./components/SchemaDrawer";
-import { SqlWorkbench } from "./components/SqlWorkbench";
 import { memberCacheKey, useOlapStore } from "./store/olapStore";
+
+const CubeViewport3D = lazy(() =>
+  import("./components/CubeViewport3D").then((m) => ({ default: m.CubeViewport3D })),
+);
+const SqlWorkbench = lazy(() =>
+  import("./components/SqlWorkbench").then((m) => ({ default: m.SqlWorkbench })),
+);
 
 interface OperationBadge {
   kind: string;
@@ -269,7 +275,16 @@ export function App() {
           <div className="flex min-h-0 flex-1">
             {mainView === "3d" && (
               <div className="h-full w-full">
-                <CubeViewport3D />
+                <Suspense
+                  fallback={
+                    <div className="flex h-full items-center justify-center bg-[#F5F7FB] text-xs text-[#4A5568]">
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#2F5D8A]" />
+                      Cargando motor 3D...
+                    </div>
+                  }
+                >
+                  <CubeViewport3D />
+                </Suspense>
               </div>
             )}
             {mainView === "pivot" && (
@@ -280,7 +295,16 @@ export function App() {
             {mainView === "split" && (
               <div className="grid h-full w-full grid-cols-1 divide-y divide-[#E2DED5] xl:grid-cols-5 xl:divide-x xl:divide-y-0">
                 <div className="min-h-0 xl:col-span-3">
-                  <CubeViewport3D />
+                  <Suspense
+                    fallback={
+                      <div className="flex h-full items-center justify-center bg-[#F5F7FB] text-xs text-[#4A5568]">
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#2F5D8A]" />
+                        Cargando motor 3D...
+                      </div>
+                    }
+                  >
+                    <CubeViewport3D />
+                  </Suspense>
                 </div>
                 <div className="min-h-0 xl:col-span-2">
                   <PivotTable2D />
@@ -289,7 +313,18 @@ export function App() {
             )}
           </div>
 
-          {isWorkbenchOpen && <SqlWorkbench />}
+          {isWorkbenchOpen && (
+            <Suspense
+              fallback={
+                <div className="flex h-56 shrink-0 items-center justify-center border-t border-[#E2DED5] bg-[#FDFCF9] text-xs text-[#4A5568]">
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#2F5D8A]" />
+                  Cargando consola SQL...
+                </div>
+              }
+            >
+              <SqlWorkbench />
+            </Suspense>
+          )}
         </div>
       </div>
 

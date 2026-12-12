@@ -4,6 +4,7 @@ import {
   executeCustomSql as apiExecuteCustomSql,
   fetchCubeData as apiFetchCubeData,
   fetchDimensionValues as apiFetchDimensionValues,
+  loadDemoCube as apiLoadDemoCube,
   loadSqlFile as apiLoadSqlFile,
   updateCubeConfig as apiUpdateCubeConfig,
 } from "../lib/tauriApi";
@@ -67,6 +68,7 @@ interface OlapStoreState {
   syncSqlFromCube: () => void;
   clearError: () => void;
 
+  loadDemoCube: () => Promise<void>;
   loadSqlFile: (path: string) => Promise<void>;
   connectPostgres: (params: PostgresConnectionParams) => Promise<void>;
   switchFactTable: (factSchema: string, factTable: string) => Promise<void>;
@@ -199,6 +201,18 @@ export const useOlapStore = create<OlapStoreState>((set, get) => {
           sqlSyncLocked: true,
           viewSource: "cube",
         });
+      }
+    },
+
+    loadDemoCube: async () => {
+      set({ isConnecting: true, error: null });
+      try {
+        const res = await apiLoadDemoCube();
+        await applySourceLoaded(res);
+      } catch (err) {
+        set({ error: String(err) });
+      } finally {
+        set({ isConnecting: false });
       }
     },
 

@@ -3,6 +3,8 @@ name = "cubitoforge-olap"
 version = "0.1.0"
 description = "CubitoForge OLAP — Data Warehouse 3D Explorer (Tauri v2 + Rust + Three.js)"
 authors = ["CubitoForge Team"]
+license = "MIT"
+repository = "https://github.com/CRYXZ369/CubitoForge-OLAP"
 edition = "2021"
 
 [lib]
@@ -31,3 +33,9 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = 0
 
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

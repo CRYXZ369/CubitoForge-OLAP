@@ -27,6 +27,19 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "CubitoForge Team",
+    "homepage": "https://github.com/CRYXZ369/CubitoForge-OLAP",
+    "copyright": "Copyright (c) 2026 CubitoForge Team",
+    "license": "MIT",
+    "licenseFile": "../LICENSE",
+    "category": "DeveloperTool",
+    "shortDescription": "Explorador nativo de Cubos OLAP 3D para PostgreSQL",
+    "longDescription": "Aplicación de escritorio nativa (Tauri v2 + Rust + Three.js) para modelar, explorar y consultar Cubos OLAP 3D desde scripts .sql o servidores PostgreSQL.",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
