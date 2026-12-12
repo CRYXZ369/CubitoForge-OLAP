@@ -1,57 +1,111 @@
+<div align="center">
+
 # CubitoForge OLAP
 
+**Explorador de escritorio nativo de Cubos OLAP 3D para PostgreSQL y Data Warehouses**  
+*Tauri v2 · Rust · React · Three.js · CodeMirror*
+
+[![Release](https://img.shields.io/github/v/release/CRYXZ369/CubitoForge-OLAP?label=Release&color=14213D)](https://github.com/CRYXZ369/CubitoForge-OLAP/releases/latest)
 [![CI](https://github.com/CRYXZ369/CubitoForge-OLAP/actions/workflows/ci.yml/badge.svg)](https://github.com/CRYXZ369/CubitoForge-OLAP/actions/workflows/ci.yml)
-[![Release](https://github.com/CRYXZ369/CubitoForge-OLAP/actions/workflows/release.yml/badge.svg)](https://github.com/CRYXZ369/CubitoForge-OLAP/actions/workflows/release.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-14213D.svg)](LICENSE)
-[![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Ubuntu%20%7C%20Debian%20%7C%20Fedora-2F5D8A.svg)](#descarga-directa-windows-ubuntudebian-fedora)
-[![Stack](https://img.shields.io/badge/Stack-Tauri%20v2%20%2B%20Rust%20%2B%20Three.js-B85A12.svg)](#arquitectura-del-proyecto)
+[![Release Build](https://img.shields.io/github/actions/workflow/status/CRYXZ369/CubitoForge-OLAP/release.yml?label=Installers)](https://github.com/CRYXZ369/CubitoForge-OLAP/actions/workflows/release.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-2F5D8A.svg)](LICENSE)
+[![Platforms](https://img.shields.io/badge/SO-Windows%20%7C%20Ubuntu%20%7C%20Debian%20%7C%20Fedora-B85A12.svg)](#instalación-sin-compilar-nada)
 
-Aplicación de escritorio nativa (**Tauri v2 + Rust + React + Three.js**) para modelar, explorar y manipular **Cubos OLAP 3D de Data Warehouse**.
+[Descargar última versión](https://github.com/CRYXZ369/CubitoForge-OLAP/releases/latest) ·
+[Instalación](#instalación-sin-compilar-nada) ·
+[Cómo empezar en 30 s](#cómo-empezar-en-30-segundos) ·
+[Características](#características-principales) ·
+[Compilar desde código](#compilar-desde-código-fuente) ·
+[Contribuir](CONTRIBUTING.md)
 
-Permite importar scripts `.sql` en crudo (esquemas estrella, copo de nieve o 3FN de PostgreSQL) mediante una instancia embebida real de PostgreSQL, conectarse a un servidor PostgreSQL existente o probar la **demo integrada en 1 clic**, introspectar automáticamente tablas de hechos, dimensiones, jerarquías y métricas, y manipular el cubo 3D tanto visualmente como ejecutando sentencias SQL reales (`Roll-up`, `Drill-down`, `Slice`, `Dice`, `Pivot`, `GROUP BY CUBE`, `GROUP BY ROLLUP` y `PIVOT FILTER`).
-
----
-
-## Descarga directa (Windows, Ubuntu/Debian, Fedora)
-
-Si solo quieres **descargar y usar la aplicación sin compilar nada**, entra a [**GitHub Releases (última versión)**](https://github.com/CRYXZ369/CubitoForge-OLAP/releases/latest):
-
-| Plataforma | Paquete recomendado | Instalación / Uso |
-| :--- | :--- | :--- |
-| **Windows 10/11 (64-bit)** | `.exe` (NSIS) o `.msi` | Ejecuta el instalador (modo usuario actual, sin permisos de administrador obligatorios). |
-| **Ubuntu / Debian** | `.deb` o `.AppImage` | `sudo apt install ./CubitoForge*.deb` |
-| **Fedora / RHEL** | `.rpm` o `.AppImage` | `sudo dnf install ./CubitoForge*.rpm` |
-| **Linux universal** | `.AppImage` | `chmod +x CubitoForge*.AppImage && ./CubitoForge*.AppImage` |
+</div>
 
 ---
 
-## Demo integrada en 1 clic
+**CubitoForge OLAP** permite importar archivos `.sql` en crudo (esquemas estrella, copo de nieve o 3FN de PostgreSQL) dentro de un servidor PostgreSQL embebido real, conectarse a un servidor PostgreSQL existente o abrir la **demo integrada en 1 clic**. Analiza automáticamente hechos, dimensiones, jerarquías y métricas para construir un **cubo 3D interactivo** manipulable visualmente y mediante sentencias SQL reales.
 
-Al abrir **CubitoForge OLAP**, puedes pulsar **"Probar Demo Integrada (Librerías Atenea · 720 ventas)"** para levantar automáticamente el esquema normalizado [examples/librerias_atenea_olap.sql](examples/librerias_atenea_olap.sql) dentro de PostgreSQL embebido:
-- Cadenas de llaves foráneas multinivel (`fact_ventas → dim_sucursal → dim_region` y `fact_ventas → dim_categoria → dim_linea`).
-- Jerarquía temporal automática desde `DATE` (`Año → Trimestre → Mes → Día`).
-- Medidas listas para agregar (`importe`, `unidades`) con `SUM`, `AVG`, `COUNT`, `MIN`, `MAX` y exportación a **CSV**.
+---
+
+## Instalación (sin compilar nada)
+
+Descarga el instalador correspondiente a tu sistema operativo desde [**GitHub Releases (última versión)**](https://github.com/CRYXZ369/CubitoForge-OLAP/releases/latest).
+
+### Windows 10 / 11 (64-bit)
+1. Descarga el instalador **`CubitoForge OLAP_*_x64-setup.exe`** (recomendado) o **`.msi`**.
+2. Haz doble clic en el archivo descargado y sigue el asistente (*el instalador `.exe` se instala en tu usuario sin requerir permisos de administrador*).
+3. Abre **CubitoForge OLAP** desde el Menú Inicio.
+
+> **Nota sobre Windows SmartScreen:** como es un proyecto académico/open-source sin firma comercial de pago, Windows puede mostrar *"Windows protegió su PC"*. Haz clic en **Más información** → **Ejecutar de todas formas**.
+
+---
+
+### Ubuntu / Debian / Linux Mint / Pop!_OS
+1. Descarga el paquete **`.deb`** desde [Releases](https://github.com/CRYXZ369/CubitoForge-OLAP/releases/latest).
+2. Instálalo desde terminal (resuelve dependencias automáticamente):
+   ```bash
+   sudo apt update
+   sudo apt install -y ./CubitoForge*.deb
+   ```
+   *(También puedes abrir el `.deb` con doble clic en el Centro de Software).*
+3. Ejecuta `cubitoforge-olap` desde tu menú de aplicaciones o terminal.
+
+---
+
+### Fedora / RHEL
+1. Descarga el paquete **`.rpm`** desde [Releases](https://github.com/CRYXZ369/CubitoForge-OLAP/releases/latest).
+2. Instálalo con `dnf`:
+   ```bash
+   sudo dnf install -y ./CubitoForge*.rpm
+   ```
+3. Ejecuta `cubitoforge-olap` desde tu menú de aplicaciones o terminal.
+
+---
+
+### Linux Portable (`.AppImage` — cualquier distribución)
+1. Descarga el archivo **`.AppImage`** desde [Releases](https://github.com/CRYXZ369/CubitoForge-OLAP/releases/latest).
+2. Dale permisos de ejecución y ábrelo:
+   ```bash
+   chmod +x CubitoForge*.AppImage
+   ./CubitoForge*.AppImage
+   ```
+   *(En Ubuntu 22.04/24.04, si el AppImage pide FUSE, instala `sudo apt install -y libfuse2`).*
+
+> **Primera ejecución con archivos `.sql`:** la primera vez que cargues un `.sql` o la demo integrada, CubitoForge descarga y cachea automáticamente el binario de PostgreSQL embebido (~50 MB, una sola vez). En los usos siguientes inicia en pocos segundos.
+
+---
+
+## Cómo empezar en 30 segundos
+
+Al abrir la aplicación verás tres formas de comenzar de inmediato:
+
+1. **Demo integrada en 1 clic *(recomendado para probar)***: pulsa **"Probar Demo Integrada (Librerías Atenea · 720 ventas)"**. Carga automáticamente [examples/librerias_atenea_olap.sql](examples/librerias_atenea_olap.sql) con jerarquías reales (`Región → Sucursal`, `Línea → Categoría`, `Año → Trimestre → Mes → Día`) y métricas (`importe`, `unidades`).
+2. **Importar tu propio archivo `.sql`**: selecciona cualquier script de PostgreSQL (aunque incluya `\c`, `\dt` o `CREATE/DROP DATABASE`); CubitoForge lo ejecuta en una base limpia dentro de PostgreSQL embebido.
+3. **Conectar a PostgreSQL existente**: conéctate mediante URI o `host / puerto / base / usuario / contraseña` a tu servidor local o remoto.
 
 ---
 
 ## Características principales
 
-- **PostgreSQL real embebido (`postgresql_embedded`)**: ejecuta scripts `.sql` en crudo (`GENERATED ALWAYS AS IDENTITY`, `CROSS JOIN LATERAL`, `CUBE`, `ROLLUP`, `FILTER`) limpiando comandos `psql` (`\c`, `\dt`, `CREATE/DROP/ALTER DATABASE`) y cerrando el proceso limpiamente al salir de la app.
-- **Conexión directa a PostgreSQL (`tokio-postgres`)**: por URI o parámetros individuales (`host`, `port`, `database`, `user`, `password`).
-- **Auto-introspector OLAP (`pg_catalog`)**: detecta candidatos a tabla de hechos, cadenas de dimensiones, jerarquías de fecha y medidas numéricas.
-- **Cubo 3D interactivo (*Liquid Glass* + Esferas)**: cubo completo siempre visible con contorno *Liquid Glass*, ejes de alto contraste, esferas codificadas por volumen y color, presets de cámara (`Iso`, `XY`, `XZ`, `YZ`), *raycasting* con inspector y **Slice** directo.
-- **Controles OLAP, Pivot 2D y Exportación CSV**: **Roll-up / Drill-down**, **Slice / Dice** con botones **Todas** / **Ninguna**, **Pivot** (`X↔Y`, `Y↔Z`, `X↔Z`, rotar), barra de operación OLAP en vivo y tabla dinámica 2D exportable a CSV.
-- **Consola SQL bidireccional (`CodeMirror` + `sqlparser`)**: sincronizada con el cubo en 4 modos (`GROUP BY`, `CUBE`, `ROLLUP`, `PIVOT FILTER`), validación sintáctica, copia rápida, exportación CSV y proyección de consultas de 2–3 ejes + métrica al cubo 3D.
+| Capacidad | Qué incluye |
+| :--- | :--- |
+| **Auto-introspector OLAP** | Consulta `pg_catalog` para detectar tabla de hechos, cadenas de llaves foráneas multinivel, jerarquías de fecha (`DATE`/`TIMESTAMP`) y medidas numéricas. |
+| **Cubo 3D *Liquid Glass*** | Escena interactiva en Three.js con cubo completo siempre visible, esferas codificadas por color y volumen, ejes de alto contraste, cámaras (`Iso`, `XY`, `XZ`, `YZ`) y *raycasting* con **Slice** directo. |
+| **Operaciones OLAP visuales** | **Roll-up / Drill-down** por niveles, **Slice / Dice** con casillas **Todas** / **Ninguna**, **Pivot** (`X↔Y`, `Y↔Z`, `X↔Z`, rotar ejes) y barra de operación OLAP en vivo. |
+| **Tabla Dinámica 2D + CSV** | Matriz cruzada (`X × Y`) con mapa de calor, totales por fila/columna/general, selector de capa `Z` y exportación **CSV** compatible con Excel y LibreOffice Calc. |
+| **Consola SQL bidireccional** | Editor CodeMirror con dialecto PostgreSQL sincronizado en 4 modos (`GROUP BY`, `CUBE`, `ROLLUP`, `PIVOT FILTER`), validación con `sqlparser`, copia rápida, exportación CSV y proyección directa de resultados al cubo 3D. |
 
 ---
 
-## Instalación rápida desde código fuente
+## Compilar desde código fuente
 
-### Prerrequisitos base
+### Prerrequisitos
 - **Rust y Cargo** (`rustc >= 1.77`): [rustup.rs](https://rustup.rs/)
 - **Node.js y npm** (`node >= 20`, `npm >= 10`): [nodejs.org](https://nodejs.org/)
+- **Windows:** *Visual Studio Build Tools (Desktop development with C++)* y *Edge WebView2 Runtime* (incluido en Windows 10/11).
 
-### Linux (Ubuntu, Debian, Fedora)
+### Setup automático en 1 paso
+
+**Linux (Ubuntu, Debian, Fedora):**
 ```bash
 git clone https://github.com/CRYXZ369/CubitoForge-OLAP.git
 cd CubitoForge-OLAP
@@ -60,8 +114,7 @@ chmod +x scripts/setup-linux.sh
 npm run tauri dev
 ```
 
-### Windows (PowerShell)
-Requiere **Visual Studio Build Tools** (*Desktop development with C++*) y **Microsoft Edge WebView2 Runtime** (preinstalado en Windows 10/11).
+**Windows (PowerShell):**
 ```powershell
 git clone https://github.com/CRYXZ369/CubitoForge-OLAP.git
 cd CubitoForge-OLAP
@@ -69,32 +122,29 @@ cd CubitoForge-OLAP
 npm run tauri dev
 ```
 
-### Comandos principales
+### Comandos útiles
 ```bash
-npm run tauri dev                          # Modo desarrollo (Tauri + Vite HMR)
-npm run build                              # Compilar y validar TypeScript + Vite
-cargo test --manifest-path src-tauri/Cargo.toml   # Pruebas unitarias en Rust
-npm run tauri build                        # Generar instaladores nativos
+npm run tauri dev                                # Ejecutar en modo desarrollo (Tauri + Vite)
+npm run build                                    # Compilar y validar TypeScript + Vite
+cargo test --manifest-path src-tauri/Cargo.toml  # Ejecutar pruebas unitarias de Rust
+npm run tauri build                              # Generar instaladores nativos
 ```
 
-> **Nota para Linux (Wayland / baja memoria):**
-> - [src-tauri/src/main.rs](src-tauri/src/main.rs) configura `WEBKIT_DISABLE_DMABUF_RENDERER=1` en Linux para evitar bloqueos de WebKitGTK + WebGL en sesiones Wayland.
-> - [src-tauri/.cargo/config.toml](src-tauri/.cargo/config.toml) y [src-tauri/Cargo.toml](src-tauri/Cargo.toml) limitan `jobs = 2` y optimizan símbolos en perfil `dev` y `release` (`lto = true`, `strip = true`).
+<details>
+<summary><strong>Detalles técnicos: Wayland en Linux, memoria de compilación y Release CI/CD</strong></summary>
 
----
+- **Linux Wayland / WebKitGTK:** [src-tauri/src/main.rs](src-tauri/src/main.rs) establece `WEBKIT_DISABLE_DMABUF_RENDERER=1` al iniciar en Linux para evitar bloqueos de WebGL con WebKitGTK en sesiones Wayland.
+- **Compilación ligera en desarrollo:** [src-tauri/.cargo/config.toml](src-tauri/.cargo/config.toml) y [src-tauri/Cargo.toml](src-tauri/Cargo.toml) limitan `jobs = 2` y omiten símbolos DWARF pesados en dependencias para evitar picos de RAM al compilar.
+- **Publicar una nueva Release automática:** [.github/workflows/release.yml](.github/workflows/release.yml) genera y publica los instaladores `.exe`, `.msi`, `.deb`, `.rpm` y `.AppImage` al subir un tag `v*`:
+  ```bash
+  git tag v0.1.1
+  git push origin v0.1.1
+  ```
 
-## Publicar una nueva Release (Windows + Ubuntu/Debian + Fedora)
+</details>
 
-El flujo [.github/workflows/release.yml](.github/workflows/release.yml) compila automáticamente los instaladores `.exe`/`.msi`, `.deb`, `.rpm` y `.AppImage` y los adjunta a un GitHub Release cada vez que subes un tag `v*` (o lo lanzas manualmente desde la pestaña *Actions*):
-
-```bash
-git tag v0.1.0
-git push origin v0.1.0
-```
-
----
-
-## Arquitectura del Proyecto
+<details>
+<summary><strong>Estructura del repositorio</strong></summary>
 
 ```text
 ├── .github/workflows/
@@ -136,17 +186,27 @@ git push origin v0.1.0
             └── query_builder.rs      # Consultas parametrizadas, CUBE/ROLLUP/PIVOT y SQL libre
 ```
 
+</details>
+
 ---
 
-## Guía de trabajo en equipo en Git (5 integrantes)
+## Flujo de trabajo en equipo
 
-Para evitar conflictos de *merge*, cada módulo se desarrolla en su rama dedicada a partir de `dev` (consulta [CONTRIBUTING.md](CONTRIBUTING.md)):
+Consulta [CONTRIBUTING.md](CONTRIBUTING.md) para ver convenciones de commits y checklist de Pull Requests. Cada módulo se desarrolla en su propia rama a partir de `dev`:
 
-| Rama | Módulo | Alcance principal |
+| Rama | Módulo | Alcance |
 | :--- | :--- | :--- |
-| `main` | Entregas estables / Producción | Solo recibe *merges* validados desde `dev` |
-| `dev` | Integración del equipo | Rama base de integración continua y pruebas conjuntas |
-| `feat/rust-olap-engine` | Backend Rust (`src-tauri/src/`) | PostgreSQL embebido, conexiones, introspector OLAP y motor de consultas |
-| `feat/cube-3d-viewport` | Viewport 3D (`Three.js` / R3F) | Escena 3D, esferas, *Liquid Glass*, cámaras, luces y *raycasting* |
-| `feat/olap-controls-pivot` | Controles OLAP y Pivot 2D | Acciones Roll-up, Drill-down, Slice, Dice, Pivot y tabla dinámica 2D |
-| `feat/sql-workbench` | Consola SQL bidireccional | Editor CodeMirror con dialecto PostgreSQL, historial y proyección 3D |
+| `main` | Producción / Releases | Recibe únicamente *merges* validados desde `dev` |
+| `dev` | Integración | Rama base del equipo y punto de integración |
+| `feat/rust-olap-engine` | Backend Rust (`src-tauri/src/`) | PostgreSQL embebido, conexiones, introspector OLAP y consultas |
+| `feat/cube-3d-viewport` | Viewport 3D (`Three.js` / R3F) | Escena 3D, esferas, *Liquid Glass*, cámaras y *raycasting* |
+| `feat/olap-controls-pivot` | Controles OLAP y Pivot 2D | Roll-up, Drill-down, Slice, Dice, Pivot y tabla dinámica 2D |
+| `feat/sql-workbench` | Consola SQL bidireccional | Editor CodeMirror PostgreSQL, historial y proyección 3D |
+
+---
+
+<div align="center">
+
+Licenciado bajo [MIT](LICENSE) · Proyecto de Bases de Datos II
+
+</div>
