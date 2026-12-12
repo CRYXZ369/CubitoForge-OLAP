@@ -1,0 +1,33 @@
+[package]
+name = "cubitoforge-olap"
+version = "0.1.0"
+description = "CubitoForge OLAP — Data Warehouse 3D Explorer (Tauri v2 + Rust + Three.js)"
+authors = ["CubitoForge Team"]
+edition = "2021"
+
+[lib]
+name = "cubitoforge_olap_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-fs = "2"
+tokio = { version = "1", features = ["full"] }
+tokio-postgres = "0.7"
+postgresql_embedded = { version = "0.22", features = ["tokio"] }
+sqlparser = "0.64"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+thiserror = "2"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = 0
+
