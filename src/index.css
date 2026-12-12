@@ -1,0 +1,49 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+  --navy: #14213d;
+  --cream: #f7f6f2;
+  --paper: #fdfcf9;
+  --line: #e2ded5;
+  --orange: #b85a12;
+  --orange-lt: #f2a65a;
+  --blue: #2f5d8a;
+  --blue-lt: #8ec5ff;
+}
+
+select,
+option,
+input,
+textarea {
+  color-scheme: light;
+  color: #14213d;
+}
+
+select option {
+  background-color: #ffffff;
+  color: #14213d;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: #cbd5e1;
+  border-radius: 9999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: #94a3b8;
+}
