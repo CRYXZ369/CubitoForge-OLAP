@@ -26,6 +26,9 @@
 
 ---
 
+<img width="1593" height="925" alt="image" src="https://github.com/user-attachments/assets/c1865493-a797-447f-9cd1-2f0e8cc0fe5b" />
+
+
 ## Instalación (sin compilar nada)
 
 Descarga el instalador correspondiente a tu sistema operativo desde [**GitHub Releases (última versión)**](https://github.com/CRYXZ369/CubitoForge-OLAP/releases/latest).
