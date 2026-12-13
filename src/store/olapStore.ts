@@ -117,10 +117,13 @@ function updateAxisLevelInConfig(
 }
 
 export const useOlapStore = create<OlapStoreState>((set, get) => {
-  const prefetchAllDimensionMembers = async (config: CubeConfig) => {
+  const prefetchActiveAxisMembers = async (config: CubeConfig) => {
+    const activeAxes = [config.xAxis, config.yAxis, config.zAxis].filter(
+      (a): a is AxisAssignment => Boolean(a),
+    );
     await Promise.all(
-      config.dimensions.map((dim) =>
-        get().ensureDimensionMembers(dim.id, dim.activeLevelIndex),
+      activeAxes.map((axis) =>
+        get().ensureDimensionMembers(axis.dimensionId, axis.levelIndex),
       ),
     );
   };
@@ -142,7 +145,7 @@ export const useOlapStore = create<OlapStoreState>((set, get) => {
       isConnectionModalOpen: false,
       error: null,
     });
-    await prefetchAllDimensionMembers(res.cubeConfig);
+    await prefetchActiveAxisMembers(res.cubeConfig);
     await get().refreshCubeData();
   };
 
@@ -175,7 +178,7 @@ export const useOlapStore = create<OlapStoreState>((set, get) => {
 
     isConnectionModalOpen: true,
     isSchemaDrawerOpen: false,
-    isWorkbenchOpen: true,
+    isWorkbenchOpen: false,
 
     setConnectionModalOpen: (open) => set({ isConnectionModalOpen: open }),
     setSchemaDrawerOpen: (open) => set({ isSchemaDrawerOpen: open }),
@@ -258,7 +261,7 @@ export const useOlapStore = create<OlapStoreState>((set, get) => {
           selectedCell: null,
           viewSource: "cube",
         });
-        await prefetchAllDimensionMembers(next);
+        await prefetchActiveAxisMembers(next);
         await get().refreshCubeData();
       } catch (err) {
         set({ error: String(err) });
@@ -427,7 +430,7 @@ export const useOlapStore = create<OlapStoreState>((set, get) => {
         hoveredCell: null,
       });
       await apiUpdateCubeConfig(restored).catch(() => {});
-      await prefetchAllDimensionMembers(restored);
+      await prefetchActiveAxisMembers(restored);
       await get().refreshCubeData();
     },
 

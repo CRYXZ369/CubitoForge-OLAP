@@ -17,6 +17,7 @@ pub struct SanitizedSqlScript {
 pub struct EmbeddedPostgresManager {
     instance: Option<PostgreSQL>,
     db_counter: u64,
+    active_db: Option<String>,
 }
 
 impl Default for EmbeddedPostgresManager {
@@ -30,15 +31,26 @@ impl EmbeddedPostgresManager {
         Self {
             instance: None,
             db_counter: 0,
+            active_db: None,
         }
     }
 
-    /// Starts the embedded PostgreSQL server if not already running.
+    /// Starts the embedded PostgreSQL server with a low-memory configuration if not already running.
     pub async fn ensure_started(&mut self) -> Result<&PostgreSQL, OlapError> {
         if self.instance.is_none() {
             let settings = SettingsBuilder::new()
                 .temporary(true)
                 .timeout(Some(Duration::from_secs(120)))
+                .config("shared_buffers", "16MB")
+                .config("max_connections", "16")
+                .config("work_mem", "2MB")
+                .config("maintenance_work_mem", "16MB")
+                .config("fsync", "off")
+                .config("synchronous_commit", "off")
+                .config("full_page_writes", "off")
+                .config("autovacuum", "off")
+                .config("max_parallel_workers", "2")
+                .config("max_parallel_workers_per_gather", "1")
                 .build();
             self.instance = Some(PostgreSQL::new(settings));
         }
@@ -46,7 +58,7 @@ impl EmbeddedPostgresManager {
         let pg = self
             .instance
             .as_mut()
-            .expect("embedded postgres instance initialized");
+            .ok_or_else(|| OlapError::EmbeddedPostgres("Instancia no inicializada".to_string()))?;
 
         if pg.status() != Status::Started {
             if matches!(pg.status(), Status::NotInstalled | Status::Installed) {
@@ -59,7 +71,9 @@ impl EmbeddedPostgresManager {
                 .map_err(|e| OlapError::EmbeddedPostgres(e.to_string()))?;
         }
 
-        Ok(self.instance.as_ref().expect("embedded postgres started"))
+        self.instance
+            .as_ref()
+            .ok_or_else(|| OlapError::EmbeddedPostgres("Servidor embebido no disponible".to_string()))
     }
 
     /// Creates a clean database for `sql_path`, executes the sanitized script, and returns a live connection.
@@ -82,10 +96,15 @@ impl EmbeddedPostgresManager {
         source_name: &str,
     ) -> Result<(DbConnection, Vec<String>), OlapError> {
         let sanitized = sanitize_psql_script(raw_sql);
+        let prev_db = self.active_db.take();
 
         self.db_counter += 1;
         let db_name = format!("cubo_forge_{}", self.db_counter);
         let pg = self.ensure_started().await?;
+
+        if let Some(old_db) = prev_db {
+            let _ = pg.drop_database(&old_db).await;
+        }
 
         if pg
             .database_exists(&db_name)
@@ -104,7 +123,8 @@ impl EmbeddedPostgresManager {
         let url = pg.settings().url(&db_name);
         let label = format!("Embedded PostgreSQL ({source_name})");
 
-        let conn = connect_url(&url, label, db_name, true).await?;
+        let conn = connect_url(&url, label, db_name.clone(), true).await?;
+        self.active_db = Some(db_name);
 
         if !sanitized.sql.trim().is_empty() {
             if let Err(pg_err) = conn.client.batch_execute(&sanitized.sql).await {

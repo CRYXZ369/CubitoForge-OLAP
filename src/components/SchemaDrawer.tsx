@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { ArrowRight, KeyRound, Layers, Table2, X } from "lucide-react";
 import { useOlapStore } from "../store/olapStore";
 
@@ -10,13 +11,35 @@ export function SchemaDrawer() {
     switchFactTable,
   } = useOlapStore();
 
+  useEffect(() => {
+    if (!isSchemaDrawerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSchemaDrawerOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isSchemaDrawerOpen, setSchemaDrawerOpen]);
+
   if (!isSchemaDrawerOpen || !schema) return null;
 
   const sortedTables = [...schema.tables].sort((a, b) => b.factScore - a.factScore);
 
+  const handleSelectFact = async (factSchema: string, factTable: string) => {
+    await switchFactTable(factSchema, factTable);
+    setSchemaDrawerOpen(false);
+  };
+
   return (
-    <div className="fixed inset-0 z-40 flex justify-end bg-[#14213D]/35 backdrop-blur-xs">
-      <div className="flex h-full w-full max-w-md flex-col border-l border-[#E2DED5] bg-[#F7F6F2] text-[#14213D] shadow-2xl">
+    <div
+      onClick={() => setSchemaDrawerOpen(false)}
+      className="fixed inset-0 z-40 flex justify-end bg-[#14213D]/35 backdrop-blur-xs"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="flex h-full w-full max-w-md flex-col border-l border-[#E2DED5] bg-[#F7F6F2] text-[#14213D] shadow-2xl"
+      >
         <div className="flex items-center justify-between border-b border-[#E2DED5] bg-[#FDFCF9] px-5 py-4">
           <div>
             <h3 className="text-sm font-semibold text-[#14213D]">Explorador de Esquema</h3>
@@ -28,6 +51,7 @@ export function SchemaDrawer() {
             type="button"
             onClick={() => setSchemaDrawerOpen(false)}
             className="rounded-lg p-1.5 text-[#4A5568] hover:bg-[#F7F6F2] hover:text-[#14213D]"
+            aria-label="Cerrar"
           >
             <X className="h-4 w-4" />
           </button>
@@ -76,7 +100,7 @@ export function SchemaDrawer() {
                   ) : (
                     <button
                       type="button"
-                      onClick={() => switchFactTable(table.schema, table.name)}
+                      onClick={() => void handleSelectFact(table.schema, table.name)}
                       className="rounded-md border border-[#E2DED5] bg-[#F7F6F2] px-2 py-1 text-[11px] font-medium text-[#14213D] hover:border-[#2F5D8A] hover:text-[#2F5D8A]"
                     >
                       Usar como Hecho

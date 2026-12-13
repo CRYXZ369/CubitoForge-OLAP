@@ -52,7 +52,7 @@ pub async fn load_demo_cube(state: State<'_, SharedState>) -> Result<LoadSourceR
         let mut guard = state.lock().await;
         guard
             .embedded_pg
-            .load_sql_content(DEMO_SQL, "Demo · Librerías Atenea")
+            .load_sql_content(DEMO_SQL, "Demo DW · Atenea Enterprise")
             .await
             .map_err(|e| e.to_string())?
     };

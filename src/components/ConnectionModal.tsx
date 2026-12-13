@@ -1,6 +1,7 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   AlertCircle,
+  BookOpen,
   Database,
   FileCode2,
   FolderOpen,
@@ -26,6 +27,7 @@ export function ConnectionModal() {
   } = useOlapStore();
 
   const [tab, setTab] = useState<"sql" | "pg">("sql");
+  const [showGuide, setShowGuide] = useState(true);
   const [sqlPath, setSqlPath] = useState("");
   const [useUri, setUseUri] = useState(false);
   const [uri, setUri] = useState("postgresql://postgres:postgres@localhost:5432/librerias_atenea");
@@ -35,7 +37,24 @@ export function ConnectionModal() {
   const [user, setUser] = useState("postgres");
   const [password, setPassword] = useState("");
 
+  useEffect(() => {
+    if (!isConnectionModalOpen || !schema || isConnecting) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setConnectionModalOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isConnectionModalOpen, schema, isConnecting, setConnectionModalOpen]);
+
   if (!isConnectionModalOpen) return null;
+
+  const handleBackdropClick = () => {
+    if (schema && !isConnecting) {
+      setConnectionModalOpen(false);
+    }
+  };
 
   const handleBrowseSql = async () => {
     clearError();
@@ -72,8 +91,14 @@ export function ConnectionModal() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#14213D]/45 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-xl overflow-hidden rounded-2xl border border-[#E2DED5] bg-[#FDFCF9] text-[#14213D] shadow-2xl">
+    <div
+      onClick={handleBackdropClick}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#14213D]/45 p-4 backdrop-blur-sm"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-[#E2DED5] bg-[#FDFCF9] text-[#14213D] shadow-2xl"
+      >
         <div className="flex items-center justify-between border-b border-[#E2DED5] px-6 py-4">
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#14213D] text-[#F7F6F2]">
@@ -91,8 +116,9 @@ export function ConnectionModal() {
           {schema && (
             <button
               type="button"
+              disabled={isConnecting}
               onClick={() => setConnectionModalOpen(false)}
-              className="rounded-lg p-1.5 text-[#4A5568] hover:bg-[#F7F6F2] hover:text-[#14213D]"
+              className="rounded-lg p-1.5 text-[#4A5568] hover:bg-[#F7F6F2] hover:text-[#14213D] disabled:opacity-40"
               aria-label="Cerrar"
             >
               <X className="h-4 w-4" />
@@ -143,19 +169,64 @@ export function ConnectionModal() {
 
           {tab === "sql" ? (
             <form onSubmit={handleSubmitSql} className="space-y-4">
-              <p className="text-xs leading-relaxed text-[#4A5568]">
-                CubitoForge iniciará una instancia real temporal de{" "}
-                <span className="font-semibold text-[#14213D]">PostgreSQL</span>, limpiará comandos
-                de consola (<code className="font-semibold text-[#2F5D8A]">\c</code>,{" "}
-                <code className="font-semibold text-[#2F5D8A]">\dt</code>) y analizará automáticamente hechos,
-                dimensiones, jerarquías y métricas.
-              </p>
+              {/* Contextual 3-step .sql tutorial */}
+              <div className="rounded-xl border border-[#E2DED5] bg-[#F7F6F2]/80 px-3.5 py-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[#14213D]">
+                    <BookOpen className="h-3.5 w-3.5 text-[#2F5D8A]" />
+                    Cómo cargar un archivo .sql en crudo
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowGuide((v) => !v)}
+                    className="text-[11px] font-medium text-[#2F5D8A] hover:underline"
+                  >
+                    {showGuide ? "Ocultar guía" : "Ver guía rápida"}
+                  </button>
+                </div>
+
+                {showGuide && (
+                  <ol className="mt-2 space-y-1.5 text-[11px] leading-relaxed text-[#4A5568]">
+                    <li className="flex items-start gap-2">
+                      <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#2F5D8A] text-[10px] font-bold text-white">
+                        1
+                      </span>
+                      <span>
+                        <strong className="text-[#14213D]">Selecciona tu script .sql</strong>{" "}
+                        (esquema estrella, copo de nieve o relacional 3FN).
+                      </span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#2F5D8A] text-[10px] font-bold text-white">
+                        2
+                      </span>
+                      <span>
+                        <strong className="text-[#14213D]">PostgreSQL embebido lo carga aislado</strong>{" "}
+                        y adapta comandos <code className="text-[#2F5D8A]">\c</code>,{" "}
+                        <code className="text-[#2F5D8A]">USE</code>,{" "}
+                        <code className="text-[#2F5D8A]">AUTO_INCREMENT</code> e{" "}
+                        <code className="text-[#2F5D8A]">IDENTITY</code>.
+                      </span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#2F5D8A] text-[10px] font-bold text-white">
+                        3
+                      </span>
+                      <span>
+                        <strong className="text-[#14213D]">Explora el cubo 3D</strong> o cambia la
+                        tabla de hechos en cualquier momento desde{" "}
+                        <strong className="text-[#14213D]">Esquema</strong>.
+                      </span>
+                    </li>
+                  </ol>
+                )}
+              </div>
 
               <button
                 type="button"
                 disabled={isConnecting}
                 onClick={handleBrowseSql}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-[#2F5D8A]/50 bg-[#8EC5FF]/15 px-4 py-6 text-sm font-semibold text-[#2F5D8A] transition hover:border-[#2F5D8A] hover:bg-[#8EC5FF]/25 disabled:opacity-50"
+                className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-[#2F5D8A]/50 bg-[#8EC5FF]/15 px-4 py-5 text-sm font-semibold text-[#2F5D8A] transition hover:border-[#2F5D8A] hover:bg-[#8EC5FF]/25 disabled:opacity-50"
               >
                 {isConnecting ? (
                   <Loader2 className="h-5 w-5 animate-spin" />
@@ -191,6 +262,57 @@ export function ConnectionModal() {
             </form>
           ) : (
             <form onSubmit={handleSubmitPg} className="space-y-3.5">
+              {/* Contextual 3-step PostgreSQL connection tutorial (shown only on this tab) */}
+              <div className="rounded-xl border border-[#E2DED5] bg-[#F7F6F2]/80 px-3.5 py-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[#14213D]">
+                    <BookOpen className="h-3.5 w-3.5 text-[#2F5D8A]" />
+                    Cómo conectarse a un servidor PostgreSQL
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowGuide((v) => !v)}
+                    className="text-[11px] font-medium text-[#2F5D8A] hover:underline"
+                  >
+                    {showGuide ? "Ocultar guía" : "Ver guía rápida"}
+                  </button>
+                </div>
+
+                {showGuide && (
+                  <ol className="mt-2 space-y-1.5 text-[11px] leading-relaxed text-[#4A5568]">
+                    <li className="flex items-start gap-2">
+                      <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#2F5D8A] text-[10px] font-bold text-white">
+                        1
+                      </span>
+                      <span>
+                        <strong className="text-[#14213D]">Verifica que el servidor esté activo</strong>{" "}
+                        (puerto <code className="text-[#2F5D8A]">5432</code> por defecto y acceso
+                        permitido en <code className="text-[#2F5D8A]">pg_hba.conf</code>).
+                      </span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#2F5D8A] text-[10px] font-bold text-white">
+                        2
+                      </span>
+                      <span>
+                        <strong className="text-[#14213D]">Ingresa tus credenciales</strong> o cambia
+                        a modo URI (<code className="text-[#2F5D8A]">postgresql://user:pass@host:5432/db</code>).
+                      </span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#2F5D8A] text-[10px] font-bold text-white">
+                        3
+                      </span>
+                      <span>
+                        <strong className="text-[#14213D]">Análisis seguro de solo lectura:</strong>{" "}
+                        CubitoForge lee <code className="text-[#2F5D8A]">pg_catalog</code> y ejecuta
+                        consultas <code className="text-[#2F5D8A]">SELECT</code> sin alterar tus datos.
+                      </span>
+                    </li>
+                  </ol>
+                )}
+              </div>
+
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-[#14213D]">Modo de conexión</span>
                 <button
@@ -275,7 +397,7 @@ export function ConnectionModal() {
             </form>
           )}
 
-          {/* 1-click Built-in Demo */}
+          {/* 1-click Built-in Enterprise Data Warehouse Demo */}
           <div className="mt-5 border-t border-[#E2DED5] pt-4">
             <button
               type="button"
@@ -293,10 +415,10 @@ export function ConnectionModal() {
                 </div>
                 <div>
                   <div className="text-xs font-bold text-[#14213D]">
-                    Probar Demo Integrada (Librerías Atenea · 720 ventas)
+                    Probar Data Warehouse Demo (Atenea Enterprise · 22,000+ filas)
                   </div>
                   <div className="text-[11px] text-[#4A5568]">
-                    Esquema estrella/copo de nieve real en PostgreSQL embebido con 1 clic
+                    2 tablas de hechos (Ventas + Inventario) · 6 dimensiones · jerarquías de 4 niveles
                   </div>
                 </div>
               </div>

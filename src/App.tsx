@@ -38,6 +38,7 @@ export function App() {
     warnings,
     mainView,
     isWorkbenchOpen,
+    sqlMode,
     error,
     viewSource,
     setMainView,
@@ -313,7 +314,7 @@ export function App() {
             )}
           </div>
 
-          {isWorkbenchOpen && (
+          {isWorkbenchOpen ? (
             <Suspense
               fallback={
                 <div className="flex h-56 shrink-0 items-center justify-center border-t border-[#E2DED5] bg-[#FDFCF9] text-xs text-[#4A5568]">
@@ -324,6 +325,24 @@ export function App() {
             >
               <SqlWorkbench />
             </Suspense>
+          ) : (
+            cubeConfig && (
+              <div className="flex h-8 shrink-0 items-center justify-between border-t border-[#E2DED5] bg-[#F7F6F2] px-4 text-[11px] text-[#4A5568]">
+                <span className="flex items-center gap-2">
+                  <Terminal className="h-3.5 w-3.5 text-[#B85A12]" />
+                  <span>
+                    SQL OLAP listo (<strong className="text-[#14213D]">{sqlMode}</strong>)
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setWorkbenchOpen(true)}
+                  className="rounded border border-[#E2DED5] bg-white px-2.5 py-0.5 font-semibold text-[#14213D] hover:border-[#2F5D8A] hover:text-[#2F5D8A]"
+                >
+                  Abrir Consola SQL
+                </button>
+              </div>
+            )
           )}
         </div>
       </div>

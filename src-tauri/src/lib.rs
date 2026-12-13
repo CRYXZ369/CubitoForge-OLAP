@@ -3,14 +3,31 @@ pub mod db;
 pub mod olap;
 pub mod state;
 
+use std::io::Write;
 use std::sync::Arc;
 use tauri::Manager;
 use tokio::sync::Mutex;
 
 use state::{AppState, SharedState};
 
+fn install_panic_logger() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let log_path = std::env::temp_dir().join("cubitoforge-crash.log");
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log_path)
+        {
+            let _ = writeln!(file, "PANIC: {info}");
+        }
+        previous(info);
+    }));
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    install_panic_logger();
     let shared_state: SharedState = Arc::new(Mutex::new(AppState::default()));
 
     let app = tauri::Builder::default()
