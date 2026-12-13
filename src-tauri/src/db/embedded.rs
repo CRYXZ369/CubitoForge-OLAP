@@ -1,10 +1,14 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use postgresql_embedded::{PostgreSQL, SettingsBuilder, Status};
+use postgresql_embedded::{PostgreSQL, Settings, SettingsBuilder, Status};
+use tokio_postgres::NoTls;
 
 use crate::db::postgres::{connect_url, DbConnection};
 use crate::olap::models::{format_postgres_error, OlapError};
+use crate::olap::query_builder::quote_ident;
+
+const EMBEDDED_PASSWORD: &str = "cubitoforge";
 
 /// Result of cleaning `psql` meta-commands and database bootstrap DDL from a raw `.sql` script.
 #[derive(Debug, Clone)]
@@ -13,10 +17,13 @@ pub struct SanitizedSqlScript {
     pub warnings: Vec<String>,
 }
 
-/// Manages a temporary local `postgresql_embedded` server for running raw `.sql` files.
+/// Manages a local PostgreSQL instance (system binaries if available, otherwise `postgresql_embedded`)
+/// with a persistent cached data directory so restarts skip `initdb` and load scripts in milliseconds.
 pub struct EmbeddedPostgresManager {
     instance: Option<PostgreSQL>,
     db_counter: u64,
+    active_db: Option<String>,
+    uses_system_pg: bool,
 }
 
 impl Default for EmbeddedPostgresManager {
@@ -30,83 +37,227 @@ impl EmbeddedPostgresManager {
         Self {
             instance: None,
             db_counter: 0,
+            active_db: None,
+            uses_system_pg: false,
         }
     }
 
-    /// Starts the embedded PostgreSQL server if not already running.
-    pub async fn ensure_started(&mut self) -> Result<&PostgreSQL, OlapError> {
+    fn build_settings(system_dir: Option<&Path>) -> Settings {
+        let mode_tag = if system_dir.is_some() { "sys" } else { "emb" };
+        let pg_root = std::env::temp_dir()
+            .join("cubitoforge_olap_pg")
+            .join(mode_tag);
+        let data_dir = pg_root.join("data");
+        let password_file = pg_root.join(".pgpass");
+        let _ = std::fs::create_dir_all(&pg_root);
+
+        let mut builder = SettingsBuilder::new()
+            .data_dir(&data_dir)
+            .password_file(&password_file)
+            .host("127.0.0.1")
+            .port(0)
+            .password(EMBEDDED_PASSWORD)
+            .temporary(false)
+            .timeout(Some(Duration::from_secs(120)))
+            .config("shared_buffers", "16MB")
+            .config("max_connections", "16")
+            .config("work_mem", "2MB")
+            .config("maintenance_work_mem", "16MB")
+            .config("fsync", "off")
+            .config("synchronous_commit", "off")
+            .config("full_page_writes", "off")
+            .config("autovacuum", "off")
+            .config("max_parallel_workers", "2")
+            .config("max_parallel_workers_per_gather", "1");
+
+        #[cfg(unix)]
+        {
+            let sock_dir = pg_root.join("sock");
+            let _ = std::fs::create_dir_all(&sock_dir);
+            builder = builder.socket_dir(sock_dir);
+        }
+
+        if let Some(dir) = system_dir {
+            builder = builder
+                .installation_dir(dir)
+                .trust_installation_dir(true);
+        }
+
+        builder.build()
+    }
+
+    /// Starts the local PostgreSQL server if not already running, reporting progress stages.
+    pub async fn ensure_started_with_progress<F>(
+        &mut self,
+        mut on_progress: F,
+    ) -> Result<&PostgreSQL, OlapError>
+    where
+        F: FnMut(&str, u8),
+    {
         if self.instance.is_none() {
-            let settings = SettingsBuilder::new()
-                .temporary(true)
-                .timeout(Some(Duration::from_secs(120)))
-                .build();
+            on_progress("Detectando motor PostgreSQL local...", 12);
+            let sys_dir = detect_system_pg_installation_dir();
+            self.uses_system_pg = sys_dir.is_some();
+            let settings = Self::build_settings(sys_dir.as_deref());
             self.instance = Some(PostgreSQL::new(settings));
         }
 
-        let pg = self
-            .instance
-            .as_mut()
-            .expect("embedded postgres instance initialized");
+        let mut needs_reset = false;
+        {
+            let pg = self.instance.as_mut().ok_or_else(|| {
+                OlapError::EmbeddedPostgres("Instancia no inicializada".to_string())
+            })?;
 
-        if pg.status() != Status::Started {
-            if matches!(pg.status(), Status::NotInstalled | Status::Installed) {
-                pg.setup()
-                    .await
-                    .map_err(|e| OlapError::EmbeddedPostgres(e.to_string()))?;
+            if pg.status() != Status::Started {
+                let status = pg.status();
+                if matches!(status, Status::NotInstalled | Status::Installed) {
+                    if self.uses_system_pg {
+                        on_progress("Inicializando instancia local de PostgreSQL...", 25);
+                    } else if status == Status::NotInstalled {
+                        on_progress(
+                            "Descargando PostgreSQL embebido (solo la primera vez)...",
+                            22,
+                        );
+                    } else {
+                        on_progress("Inicializando instancia PostgreSQL embebida...", 32);
+                    }
+                    pg.setup()
+                        .await
+                        .map_err(|e| OlapError::EmbeddedPostgres(e.to_string()))?;
+                }
+
+                // Clean stale postmaster.pid if left over from an unexpected termination.
+                let pid_file = pg.settings().data_dir.join("postmaster.pid");
+                if pid_file.exists() {
+                    let _ = std::fs::remove_file(&pid_file);
+                }
+
+                on_progress("Iniciando servidor PostgreSQL...", 45);
+                if let Err(start_err) = pg.start().await {
+                    // Cached data_dir may be incompatible after a PostgreSQL version upgrade; wipe & retry once.
+                    let data_dir = pg.settings().data_dir.clone();
+                    let pw_file = pg.settings().password_file.clone();
+                    if data_dir.exists() {
+                        let _ = std::fs::remove_dir_all(&data_dir);
+                        let _ = std::fs::remove_file(&pw_file);
+                        needs_reset = true;
+                    } else {
+                        return Err(OlapError::EmbeddedPostgres(start_err.to_string()));
+                    }
+                }
             }
-            pg.start()
-                .await
-                .map_err(|e| OlapError::EmbeddedPostgres(e.to_string()))?;
         }
 
-        Ok(self.instance.as_ref().expect("embedded postgres started"))
+        if needs_reset {
+            on_progress("Re-inicializando directorio de datos PostgreSQL...", 35);
+            let sys_dir = if self.uses_system_pg {
+                detect_system_pg_installation_dir()
+            } else {
+                None
+            };
+            let mut fresh = PostgreSQL::new(Self::build_settings(sys_dir.as_deref()));
+            fresh
+                .setup()
+                .await
+                .map_err(|e| OlapError::EmbeddedPostgres(e.to_string()))?;
+            fresh
+                .start()
+                .await
+                .map_err(|e| OlapError::EmbeddedPostgres(e.to_string()))?;
+            self.instance = Some(fresh);
+        }
+
+        self.instance
+            .as_ref()
+            .ok_or_else(|| OlapError::EmbeddedPostgres("Servidor embebido no disponible".to_string()))
+    }
+
+    /// Starts the local PostgreSQL server silently (used for background pre-warming).
+    pub async fn ensure_started(&mut self) -> Result<&PostgreSQL, OlapError> {
+        self.ensure_started_with_progress(|_, _| {}).await
     }
 
     /// Creates a clean database for `sql_path`, executes the sanitized script, and returns a live connection.
-    pub async fn load_sql_file(
+    pub async fn load_sql_file_with_progress<F>(
         &mut self,
         sql_path: &Path,
-    ) -> Result<(DbConnection, Vec<String>), OlapError> {
+        mut on_progress: F,
+    ) -> Result<(DbConnection, Vec<String>), OlapError>
+    where
+        F: FnMut(&str, u8),
+    {
+        on_progress("Leyendo archivo .sql...", 8);
         let raw_sql = tokio::fs::read_to_string(sql_path).await?;
         let file_name = sql_path
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("script.sql");
-        self.load_sql_content(&raw_sql, file_name).await
+        self.load_sql_content_with_progress(&raw_sql, file_name, on_progress)
+            .await
     }
 
     /// Creates a clean database from an in-memory SQL script, executes it, and returns a live connection.
-    pub async fn load_sql_content(
+    pub async fn load_sql_content_with_progress<F>(
         &mut self,
         raw_sql: &str,
         source_name: &str,
-    ) -> Result<(DbConnection, Vec<String>), OlapError> {
+        mut on_progress: F,
+    ) -> Result<(DbConnection, Vec<String>), OlapError>
+    where
+        F: FnMut(&str, u8),
+    {
         let sanitized = sanitize_psql_script(raw_sql);
+        let prev_db = self.active_db.take();
 
         self.db_counter += 1;
         let db_name = format!("cubo_forge_{}", self.db_counter);
-        let pg = self.ensure_started().await?;
+        let port = {
+            let pg = self
+                .ensure_started_with_progress(|stage, pct| on_progress(stage, pct))
+                .await?;
+            pg.settings().port
+        };
 
-        if pg
-            .database_exists(&db_name)
-            .await
-            .map_err(|e| OlapError::EmbeddedPostgres(e.to_string()))?
-        {
-            pg.drop_database(&db_name)
-                .await
-                .map_err(|e| OlapError::EmbeddedPostgres(e.to_string()))?;
+        on_progress("Preparando base de datos limpia...", 55);
+        let bootstrap_url = format!(
+            "postgresql://postgres:{EMBEDDED_PASSWORD}@127.0.0.1:{port}/postgres"
+        );
+        let (admin_client, admin_conn) = tokio_postgres::connect(&bootstrap_url, NoTls).await?;
+        let admin_task = tokio::spawn(async move {
+            let _ = admin_conn.await;
+        });
+
+        if let Some(old_db) = prev_db {
+            let _ = admin_client
+                .batch_execute(&format!(
+                    "DROP DATABASE IF EXISTS {} WITH (FORCE);",
+                    quote_ident(&old_db)
+                ))
+                .await;
         }
+        let _ = admin_client
+            .batch_execute(&format!(
+                "DROP DATABASE IF EXISTS {} WITH (FORCE);",
+                quote_ident(&db_name)
+            ))
+            .await;
+        admin_client
+            .batch_execute(&format!("CREATE DATABASE {};", quote_ident(&db_name)))
+            .await?;
 
-        pg.create_database(&db_name)
-            .await
-            .map_err(|e| OlapError::EmbeddedPostgres(e.to_string()))?;
+        drop(admin_client);
+        let _ = admin_task.await;
 
-        let url = pg.settings().url(&db_name);
+        let target_url = format!(
+            "postgresql://postgres:{EMBEDDED_PASSWORD}@127.0.0.1:{port}/{db_name}"
+        );
         let label = format!("Embedded PostgreSQL ({source_name})");
-
-        let conn = connect_url(&url, label, db_name, true).await?;
+        let conn = connect_url(&target_url, label, db_name.clone(), true).await?;
+        self.active_db = Some(db_name);
 
         if !sanitized.sql.trim().is_empty() {
+            on_progress("Ejecutando script SQL y poblando tablas...", 68);
+            let _ = conn.client.batch_execute("SET synchronous_commit = off;").await;
             if let Err(pg_err) = conn.client.batch_execute(&sanitized.sql).await {
                 if let Some(tokio_postgres::error::ErrorPosition::Original(pos)) =
                     pg_err.as_db_error().and_then(|d| d.position())
@@ -124,11 +275,128 @@ impl EmbeddedPostgresManager {
         Ok((conn, sanitized.warnings))
     }
 
-    /// Stops the embedded PostgreSQL instance cleanly if running.
+    /// Convenience wrapper without progress callback.
+    pub async fn load_sql_content(
+        &mut self,
+        raw_sql: &str,
+        source_name: &str,
+    ) -> Result<(DbConnection, Vec<String>), OlapError> {
+        self.load_sql_content_with_progress(raw_sql, source_name, |_, _| {})
+            .await
+    }
+
+    /// Stops the local PostgreSQL instance cleanly if running.
     pub async fn shutdown(&mut self) {
         if let Some(pg) = self.instance.take() {
             let _ = pg.stop().await;
         }
+    }
+}
+
+/// Searches standard OS installation paths for pre-installed PostgreSQL binaries (`initdb`, `pg_ctl`, `postgres`)
+/// so the app avoids downloading 150+ MB when PostgreSQL is already installed locally.
+pub fn detect_system_pg_installation_dir() -> Option<PathBuf> {
+    #[cfg(unix)]
+    {
+        let has_bins = |base: &Path| -> bool {
+            let bin = base.join("bin");
+            bin.join("initdb").is_file()
+                && bin.join("pg_ctl").is_file()
+                && bin.join("postgres").is_file()
+        };
+
+        let usr = Path::new("/usr");
+        if has_bins(usr) {
+            return Some(usr.to_path_buf());
+        }
+
+        // Ubuntu / Debian: /usr/lib/postgresql/<ver>/bin/*
+        if let Ok(entries) = std::fs::read_dir("/usr/lib/postgresql") {
+            let mut candidates: Vec<(u32, PathBuf)> = entries
+                .flatten()
+                .filter_map(|e| {
+                    let path = e.path();
+                    if has_bins(&path) {
+                        let ver = e
+                            .file_name()
+                            .to_string_lossy()
+                            .parse::<u32>()
+                            .unwrap_or(0);
+                        Some((ver, path))
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            candidates.sort_by(|a, b| b.0.cmp(&a.0));
+            if let Some((_, best)) = candidates.into_iter().next() {
+                return Some(best);
+            }
+        }
+
+        // RHEL / Fedora PGDG: /usr/pgsql-<ver>/bin/*
+        if let Ok(entries) = std::fs::read_dir("/usr") {
+            let mut candidates: Vec<(u32, PathBuf)> = entries
+                .flatten()
+                .filter_map(|e| {
+                    let name = e.file_name().to_string_lossy().to_string();
+                    if let Some(ver_str) = name.strip_prefix("pgsql-") {
+                        let path = e.path();
+                        if has_bins(&path) {
+                            let ver = ver_str.parse::<u32>().unwrap_or(0);
+                            return Some((ver, path));
+                        }
+                    }
+                    None
+                })
+                .collect();
+            candidates.sort_by(|a, b| b.0.cmp(&a.0));
+            if let Some((_, best)) = candidates.into_iter().next() {
+                return Some(best);
+            }
+        }
+
+        None
+    }
+
+    #[cfg(windows)]
+    {
+        let has_bins = |base: &Path| -> bool {
+            let bin = base.join("bin");
+            bin.join("initdb.exe").is_file()
+                && bin.join("pg_ctl.exe").is_file()
+                && bin.join("postgres.exe").is_file()
+        };
+
+        for root in [
+            r"C:\Program Files\PostgreSQL",
+            r"C:\Program Files (x86)\PostgreSQL",
+        ] {
+            if let Ok(entries) = std::fs::read_dir(root) {
+                let mut candidates: Vec<(u32, PathBuf)> = entries
+                    .flatten()
+                    .filter_map(|e| {
+                        let path = e.path();
+                        if has_bins(&path) {
+                            let ver = e
+                                .file_name()
+                                .to_string_lossy()
+                                .parse::<u32>()
+                                .unwrap_or(0);
+                            Some((ver, path))
+                        } else {
+                            None
+                        }
+                    })
+                    .collect();
+                candidates.sort_by(|a, b| b.0.cmp(&a.0));
+                if let Some((_, best)) = candidates.into_iter().next() {
+                    return Some(best);
+                }
+            }
+        }
+
+        None
     }
 }
 
@@ -226,7 +494,8 @@ fn is_ident_byte(b: u8) -> bool {
 }
 
 fn match_identity_paren(rest: &str) -> Option<usize> {
-    if rest.len() < 8 || !rest[..8].eq_ignore_ascii_case("IDENTITY") {
+    let kw = rest.get(..8)?;
+    if !kw.eq_ignore_ascii_case("IDENTITY") {
         return None;
     }
     let after_kw = &rest[8..];
@@ -339,7 +608,10 @@ fn normalize_sql_dialect_line(
         let prev_is_ident = i > 0 && is_ident_byte(bytes[i - 1]);
         if !prev_is_ident {
             let rest = &line[i..];
-            if rest.len() >= 14 && rest[..14].eq_ignore_ascii_case("AUTO_INCREMENT") {
+            if rest
+                .get(..14)
+                .is_some_and(|s| s.eq_ignore_ascii_case("AUTO_INCREMENT"))
+            {
                 let next_is_ident = bytes.get(i + 14).copied().is_some_and(is_ident_byte);
                 if !next_is_ident {
                     out.push_str("GENERATED BY DEFAULT AS IDENTITY");
@@ -382,7 +654,11 @@ fn parse_dollar_tag(slice: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::sanitize_psql_script;
+    use super::{detect_system_pg_installation_dir, sanitize_psql_script, EmbeddedPostgresManager};
+    use crate::olap::introspector::{build_default_cube_config, introspect_schema};
+    use crate::olap::models::{CubeQueryRequest, SqlQueryMode};
+    use crate::olap::query_builder::execute_cube_query;
+    use std::time::Instant;
 
     #[test]
     fn strips_psql_meta_commands_and_keeps_dollar_quoted_body() {
@@ -426,5 +702,59 @@ CREATE TABLE `fact_ventas` (
         assert!(res.sql.contains("nota TEXT DEFAULT 'AUTO_INCREMENT'"));
         assert!(res.sql.contains("otro_id INT GENERATED BY DEFAULT AS IDENTITY"));
         assert_eq!(res.warnings.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn end_to_end_demo_dw_loads_fast_when_system_pg_present() {
+        if detect_system_pg_installation_dir().is_none() {
+            return;
+        }
+        let demo_sql = include_str!("../../../examples/librerias_atenea_olap.sql");
+        let t0 = Instant::now();
+        let mut mgr = EmbeddedPostgresManager::new();
+        let (conn, _warnings) = mgr
+            .load_sql_content(demo_sql, "Test Demo")
+            .await
+            .expect("load demo sql");
+        let load_ms = t0.elapsed().as_millis();
+
+        let schema = introspect_schema(
+            &conn.client,
+            conn.source_label.clone(),
+            conn.database_name.clone(),
+            true,
+        )
+        .await
+        .expect("introspect");
+        let cfg = build_default_cube_config(&schema, None).expect("default cfg");
+        assert_eq!(cfg.fact_schema, "dw");
+        assert_eq!(cfg.fact_table, "fact_ventas");
+
+        let resp = execute_cube_query(
+            &conn.client,
+            &cfg,
+            &CubeQueryRequest {
+                x_axis: cfg.x_axis.clone(),
+                y_axis: cfg.y_axis.clone(),
+                z_axis: cfg.z_axis.clone(),
+                measure_id: cfg.active_measure_id.clone(),
+                agg: Some(cfg.active_agg),
+                filters: vec![],
+                sql_mode: SqlQueryMode::Standard,
+                pivot_column_values: None,
+                limit: Some(5000),
+            },
+        )
+        .await
+        .expect("cube query");
+        assert!(!resp.cells.is_empty());
+
+        drop(conn);
+        mgr.shutdown().await;
+        println!(
+            "Demo DW end-to-end load={load_ms}ms, cube_query={}ms, cells={}",
+            resp.execution_ms,
+            resp.cells.len()
+        );
     }
 }

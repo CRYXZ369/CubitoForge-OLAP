@@ -47,6 +47,8 @@ interface OlapStoreState {
   hoveredCell: CubeCell | null;
 
   isConnecting: boolean;
+  loadingStage: string | null;
+  loadingPercent: number;
   isQuerying: boolean;
   isRunningSql: boolean;
   error: string | null;
@@ -57,6 +59,7 @@ interface OlapStoreState {
   isWorkbenchOpen: boolean;
 
   setConnectionModalOpen: (open: boolean) => void;
+  setLoadingProgress: (stage: string | null, percent: number) => void;
   setSchemaDrawerOpen: (open: boolean) => void;
   setWorkbenchOpen: (open: boolean) => void;
   setMainView: (mode: MainViewMode) => void;
@@ -117,10 +120,13 @@ function updateAxisLevelInConfig(
 }
 
 export const useOlapStore = create<OlapStoreState>((set, get) => {
-  const prefetchAllDimensionMembers = async (config: CubeConfig) => {
+  const prefetchActiveAxisMembers = async (config: CubeConfig) => {
+    const activeAxes = [config.xAxis, config.yAxis, config.zAxis].filter(
+      (a): a is AxisAssignment => Boolean(a),
+    );
     await Promise.all(
-      config.dimensions.map((dim) =>
-        get().ensureDimensionMembers(dim.id, dim.activeLevelIndex),
+      activeAxes.map((axis) =>
+        get().ensureDimensionMembers(axis.dimensionId, axis.levelIndex),
       ),
     );
   };
@@ -142,7 +148,7 @@ export const useOlapStore = create<OlapStoreState>((set, get) => {
       isConnectionModalOpen: false,
       error: null,
     });
-    await prefetchAllDimensionMembers(res.cubeConfig);
+    await prefetchActiveAxisMembers(res.cubeConfig);
     await get().refreshCubeData();
   };
 
@@ -168,6 +174,8 @@ export const useOlapStore = create<OlapStoreState>((set, get) => {
     hoveredCell: null,
 
     isConnecting: false,
+    loadingStage: null,
+    loadingPercent: 0,
     isQuerying: false,
     isRunningSql: false,
     error: null,
@@ -175,9 +183,11 @@ export const useOlapStore = create<OlapStoreState>((set, get) => {
 
     isConnectionModalOpen: true,
     isSchemaDrawerOpen: false,
-    isWorkbenchOpen: true,
+    isWorkbenchOpen: false,
 
     setConnectionModalOpen: (open) => set({ isConnectionModalOpen: open }),
+    setLoadingProgress: (stage, percent) =>
+      set({ loadingStage: stage, loadingPercent: percent }),
     setSchemaDrawerOpen: (open) => set({ isSchemaDrawerOpen: open }),
     setWorkbenchOpen: (open) => set({ isWorkbenchOpen: open }),
     setMainView: (mode) => set({ mainView: mode }),
@@ -205,38 +215,53 @@ export const useOlapStore = create<OlapStoreState>((set, get) => {
     },
 
     loadDemoCube: async () => {
-      set({ isConnecting: true, error: null });
+      set({
+        isConnecting: true,
+        loadingStage: "Iniciando carga de Data Warehouse...",
+        loadingPercent: 3,
+        error: null,
+      });
       try {
         const res = await apiLoadDemoCube();
         await applySourceLoaded(res);
       } catch (err) {
         set({ error: String(err) });
       } finally {
-        set({ isConnecting: false });
+        set({ isConnecting: false, loadingStage: null, loadingPercent: 0 });
       }
     },
 
     loadSqlFile: async (path) => {
-      set({ isConnecting: true, error: null });
+      set({
+        isConnecting: true,
+        loadingStage: "Iniciando carga de archivo .sql...",
+        loadingPercent: 3,
+        error: null,
+      });
       try {
         const res = await apiLoadSqlFile(path);
         await applySourceLoaded(res);
       } catch (err) {
         set({ error: String(err) });
       } finally {
-        set({ isConnecting: false });
+        set({ isConnecting: false, loadingStage: null, loadingPercent: 0 });
       }
     },
 
     connectPostgres: async (params) => {
-      set({ isConnecting: true, error: null });
+      set({
+        isConnecting: true,
+        loadingStage: "Conectando con PostgreSQL...",
+        loadingPercent: 10,
+        error: null,
+      });
       try {
         const res = await apiConnectPostgres(params);
         await applySourceLoaded(res);
       } catch (err) {
         set({ error: String(err) });
       } finally {
-        set({ isConnecting: false });
+        set({ isConnecting: false, loadingStage: null, loadingPercent: 0 });
       }
     },
 
@@ -258,7 +283,7 @@ export const useOlapStore = create<OlapStoreState>((set, get) => {
           selectedCell: null,
           viewSource: "cube",
         });
-        await prefetchAllDimensionMembers(next);
+        await prefetchActiveAxisMembers(next);
         await get().refreshCubeData();
       } catch (err) {
         set({ error: String(err) });
@@ -427,7 +452,7 @@ export const useOlapStore = create<OlapStoreState>((set, get) => {
         hoveredCell: null,
       });
       await apiUpdateCubeConfig(restored).catch(() => {});
-      await prefetchAllDimensionMembers(restored);
+      await prefetchActiveAxisMembers(restored);
       await get().refreshCubeData();
     },
 
