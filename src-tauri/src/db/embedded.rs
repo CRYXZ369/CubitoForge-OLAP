@@ -4,7 +4,7 @@ use std::time::Duration;
 use postgresql_embedded::{PostgreSQL, SettingsBuilder, Status};
 
 use crate::db::postgres::{connect_url, DbConnection};
-use crate::olap::models::OlapError;
+use crate::olap::models::{format_postgres_error, OlapError};
 
 /// Result of cleaning `psql` meta-commands and database bootstrap DDL from a raw `.sql` script.
 #[derive(Debug, Clone)]
@@ -107,7 +107,18 @@ impl EmbeddedPostgresManager {
         let conn = connect_url(&url, label, db_name, true).await?;
 
         if !sanitized.sql.trim().is_empty() {
-            conn.client.batch_execute(&sanitized.sql).await?;
+            if let Err(pg_err) = conn.client.batch_execute(&sanitized.sql).await {
+                if let Some(tokio_postgres::error::ErrorPosition::Original(pos)) =
+                    pg_err.as_db_error().and_then(|d| d.position())
+                {
+                    let (line_no, snippet) = locate_sql_line(&sanitized.sql, *pos);
+                    return Err(OlapError::SqlValidation(format!(
+                        "{} (línea {line_no}: `{snippet}`)",
+                        format_postgres_error(&pg_err)
+                    )));
+                }
+                return Err(OlapError::Postgres(pg_err));
+            }
         }
 
         Ok((conn, sanitized.warnings))
@@ -121,14 +132,16 @@ impl EmbeddedPostgresManager {
     }
 }
 
-/// Strips `psql` meta-commands (`\c`, `\dt`, `\echo`, etc.) and top-level `CREATE/DROP DATABASE`
-/// statements outside string literals, comments, and dollar-quoted blocks (`$$ ... $$`).
+/// Strips `psql` meta-commands (`\c`, `\dt`, `\echo`, etc.), top-level database bootstrap DDL
+/// (`CREATE/DROP/ALTER DATABASE`, `USE <db>;`), and adapts common MySQL/SQL-Server syntax
+/// (`AUTO_INCREMENT`, `IDENTITY(1,1)`, backticks) outside string literals, comments, and `$$ ... $$` blocks.
 pub fn sanitize_psql_script(raw_sql: &str) -> SanitizedSqlScript {
     let cleaned_bom = raw_sql.strip_prefix('\u{feff}').unwrap_or(raw_sql);
     let mut out = String::with_capacity(cleaned_bom.len());
     let mut warnings = Vec::new();
     let mut stripped_psql_cmds = 0usize;
     let mut stripped_db_ddl = 0usize;
+    let mut adapted_dialect_tokens = 0usize;
 
     let mut in_single_quote = false;
     let mut in_block_comment = false;
@@ -148,13 +161,14 @@ pub fn sanitize_psql_script(raw_sql: &str) -> SanitizedSqlScript {
             continue;
         }
 
-        update_lexer_state(
+        let normalized = normalize_sql_dialect_line(
             line,
             &mut in_single_quote,
             &mut in_block_comment,
             &mut dollar_tag,
+            &mut adapted_dialect_tokens,
         );
-        out.push_str(line);
+        out.push_str(&normalized);
     }
 
     if stripped_psql_cmds > 0 {
@@ -164,87 +178,190 @@ pub fn sanitize_psql_script(raw_sql: &str) -> SanitizedSqlScript {
     }
     if stripped_db_ddl > 0 {
         warnings.push(format!(
-            "Se omitieron {stripped_db_ddl} sentencia(s) CREATE/DROP DATABASE; el script se ejecutó dentro de una base limpia dedicada."
+            "Se omitieron {stripped_db_ddl} sentencia(s) de selección/creación de base de datos (CREATE/DROP/ALTER DATABASE, USE); el script se ejecutó dentro de una base limpia dedicada."
+        ));
+    }
+    if adapted_dialect_tokens > 0 {
+        warnings.push(format!(
+            "Se adaptaron {adapted_dialect_tokens} token(s) de sintaxis MySQL/SQL Server (AUTO_INCREMENT, IDENTITY, comillas invertidas) a PostgreSQL."
         ));
     }
 
     SanitizedSqlScript { sql: out, warnings }
 }
 
+fn locate_sql_line(sql: &str, char_pos_1_based: u32) -> (usize, String) {
+    let target = char_pos_1_based.saturating_sub(1) as usize;
+    let mut byte_idx = sql.len();
+    for (ci, (bi, _)) in sql.char_indices().enumerate() {
+        if ci >= target {
+            byte_idx = bi;
+            break;
+        }
+    }
+    let prefix = &sql[..byte_idx];
+    let line_no = prefix.bytes().filter(|&b| b == b'\n').count() + 1;
+    let line_start = prefix.rfind('\n').map(|i| i + 1).unwrap_or(0);
+    let line_end = sql[line_start..]
+        .find('\n')
+        .map(|i| line_start + i)
+        .unwrap_or(sql.len());
+    let snippet = sql[line_start..line_end].trim();
+    let truncated: String = snippet.chars().take(90).collect();
+    (line_no, truncated)
+}
+
 fn is_database_bootstrap_line(trimmed_line: &str) -> bool {
     let upper = trimmed_line.to_ascii_uppercase();
     let is_db_stmt = upper.starts_with("CREATE DATABASE ")
         || upper.starts_with("DROP DATABASE ")
-        || upper.starts_with("ALTER DATABASE ");
-    // Only strip single-line CREATE/DROP/ALTER DATABASE statements to avoid breaking multi-line syntax.
+        || upper.starts_with("ALTER DATABASE ")
+        || upper.starts_with("USE ");
+    // Only strip single-line bootstrap statements to avoid breaking multi-line syntax.
     is_db_stmt && trimmed_line.trim_end().ends_with(';')
 }
 
-fn update_lexer_state(
+fn is_ident_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+fn match_identity_paren(rest: &str) -> Option<usize> {
+    if rest.len() < 8 || !rest[..8].eq_ignore_ascii_case("IDENTITY") {
+        return None;
+    }
+    let after_kw = &rest[8..];
+    let trimmed = after_kw.trim_start_matches([' ', '\t']);
+    if !trimmed.starts_with('(') {
+        return None;
+    }
+    let close_rel = trimmed.find(')')?;
+    let inside = &trimmed[1..close_rel];
+    let mut parts = inside.split(',');
+    let p1 = parts.next()?.trim();
+    let p2 = parts.next()?.trim();
+    if parts.next().is_some()
+        || p1.is_empty()
+        || p2.is_empty()
+        || !p1.bytes().all(|b| b.is_ascii_digit() || b == b'-')
+        || !p2.bytes().all(|b| b.is_ascii_digit() || b == b'-')
+    {
+        return None;
+    }
+    let offset_to_trimmed = after_kw.len() - trimmed.len();
+    Some(8 + offset_to_trimmed + close_rel + 1)
+}
+
+fn normalize_sql_dialect_line(
     line: &str,
     in_single_quote: &mut bool,
     in_block_comment: &mut bool,
     dollar_tag: &mut Option<String>,
-) {
+    adapted_count: &mut usize,
+) -> String {
     let bytes = line.as_bytes();
+    let mut out = String::with_capacity(line.len());
     let mut i = 0usize;
 
     while i < bytes.len() {
         if *in_block_comment {
             if i + 1 < bytes.len() && bytes[i] == b'*' && bytes[i + 1] == b'/' {
                 *in_block_comment = false;
+                out.push_str("*/");
                 i += 2;
                 continue;
             }
-            i += 1;
+            let ch = line[i..].chars().next().expect("valid utf8");
+            out.push(ch);
+            i += ch.len_utf8();
             continue;
         }
 
         if let Some(ref tag) = *dollar_tag {
             if line[i..].starts_with(tag.as_str()) {
+                out.push_str(tag);
                 i += tag.len();
                 *dollar_tag = None;
                 continue;
             }
-            i += 1;
+            let ch = line[i..].chars().next().expect("valid utf8");
+            out.push(ch);
+            i += ch.len_utf8();
             continue;
         }
 
         if *in_single_quote {
             if bytes[i] == b'\'' {
                 if i + 1 < bytes.len() && bytes[i + 1] == b'\'' {
+                    out.push_str("''");
                     i += 2;
                     continue;
                 }
                 *in_single_quote = false;
             }
-            i += 1;
+            let ch = line[i..].chars().next().expect("valid utf8");
+            out.push(ch);
+            i += ch.len_utf8();
             continue;
         }
 
-        // Top-level checks: line comment, block comment, single quote, or dollar-quote start.
+        // Top-level checks: line comment, block comment, single quote, dollar-quote, backticks, dialect keywords.
         if i + 1 < bytes.len() && bytes[i] == b'-' && bytes[i + 1] == b'-' {
+            out.push_str(&line[i..]);
             break;
         }
         if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*' {
             *in_block_comment = true;
+            out.push_str("/*");
             i += 2;
             continue;
         }
         if bytes[i] == b'\'' {
             *in_single_quote = true;
+            out.push('\'');
             i += 1;
             continue;
         }
         if bytes[i] == b'$' {
             if let Some(tag) = parse_dollar_tag(&line[i..]) {
+                out.push_str(&tag);
                 i += tag.len();
                 *dollar_tag = Some(tag);
                 continue;
             }
         }
-        i += 1;
+        if bytes[i] == b'`' {
+            out.push('"');
+            *adapted_count += 1;
+            i += 1;
+            continue;
+        }
+
+        let prev_is_ident = i > 0 && is_ident_byte(bytes[i - 1]);
+        if !prev_is_ident {
+            let rest = &line[i..];
+            if rest.len() >= 14 && rest[..14].eq_ignore_ascii_case("AUTO_INCREMENT") {
+                let next_is_ident = bytes.get(i + 14).copied().is_some_and(is_ident_byte);
+                if !next_is_ident {
+                    out.push_str("GENERATED BY DEFAULT AS IDENTITY");
+                    *adapted_count += 1;
+                    i += 14;
+                    continue;
+                }
+            }
+            if let Some(matched_len) = match_identity_paren(rest) {
+                out.push_str("GENERATED BY DEFAULT AS IDENTITY");
+                *adapted_count += 1;
+                i += matched_len;
+                continue;
+            }
+        }
+
+        let ch = line[i..].chars().next().expect("valid utf8");
+        out.push(ch);
+        i += ch.len_utf8();
     }
+
+    out
 }
 
 fn parse_dollar_tag(slice: &str) -> Option<String> {
@@ -287,6 +404,27 @@ mod tests {
         assert!(!res.sql.contains("ALTER DATABASE"));
         assert!(!res.sql.contains("\\connect"));
         assert!(res.sql.contains("CREATE TABLE t(id int);"));
+        assert_eq!(res.warnings.len(), 2);
+    }
+
+    #[test]
+    fn adapts_mysql_use_and_auto_increment_for_postgres() {
+        let input = "\
+CREATE DATABASE IF NOT EXISTS cubitoForge_dw;
+USE cubitoForge_dw;
+CREATE TABLE `fact_ventas` (
+    id_venta INT PRIMARY KEY AUTO_INCREMENT, -- comentario AUTO_INCREMENT
+    nota TEXT DEFAULT 'AUTO_INCREMENT',
+    otro_id INT IDENTITY(1,1)
+);
+";
+        let res = sanitize_psql_script(input);
+        assert!(!res.sql.contains("CREATE DATABASE"));
+        assert!(!res.sql.contains("USE cubitoForge_dw"));
+        assert!(res.sql.contains("CREATE TABLE \"fact_ventas\""));
+        assert!(res.sql.contains("id_venta INT PRIMARY KEY GENERATED BY DEFAULT AS IDENTITY, -- comentario AUTO_INCREMENT"));
+        assert!(res.sql.contains("nota TEXT DEFAULT 'AUTO_INCREMENT'"));
+        assert!(res.sql.contains("otro_id INT GENERATED BY DEFAULT AS IDENTITY"));
         assert_eq!(res.warnings.len(), 2);
     }
 }

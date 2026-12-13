@@ -16,7 +16,7 @@ pub enum OlapError {
     #[error("Error de PostgreSQL embebido: {0}")]
     EmbeddedPostgres(String),
 
-    #[error("Error de conexión o consulta PostgreSQL: {0}")]
+    #[error("Error de PostgreSQL: {}", format_postgres_error(.0))]
     Postgres(#[from] tokio_postgres::Error),
 
     #[error("Error de sintaxis o validación SQL: {0}")]
@@ -24,6 +24,25 @@ pub enum OlapError {
 
     #[error("Configuración de cubo inválida: {0}")]
     InvalidConfig(String),
+}
+
+/// Extracts detailed PostgreSQL `DbError` message, detail, hint, and position instead of opaque `"db error"`.
+pub fn format_postgres_error(err: &tokio_postgres::Error) -> String {
+    if let Some(db) = err.as_db_error() {
+        let mut msg = db.message().to_string();
+        if let Some(detail) = db.detail() {
+            msg.push_str(&format!(" — Detalle: {detail}"));
+        }
+        if let Some(hint) = db.hint() {
+            msg.push_str(&format!(" — Sugerencia: {hint}"));
+        }
+        if let Some(tokio_postgres::error::ErrorPosition::Original(pos)) = db.position() {
+            msg.push_str(&format!(" (posición {pos})"));
+        }
+        msg
+    } else {
+        err.to_string()
+    }
 }
 
 /// Parameters for connecting to an external or local PostgreSQL server.
