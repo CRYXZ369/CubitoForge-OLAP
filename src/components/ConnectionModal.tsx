@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { listen } from "@tauri-apps/api/event";
 import {
   AlertCircle,
   BookOpen,
@@ -10,7 +11,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { pickSqlFileDialog } from "../lib/tauriApi";
+import { isTauriRuntime, pickSqlFileDialog } from "../lib/tauriApi";
 import { useOlapStore } from "../store/olapStore";
 
 export function ConnectionModal() {
@@ -18,6 +19,9 @@ export function ConnectionModal() {
     isConnectionModalOpen,
     setConnectionModalOpen,
     isConnecting,
+    loadingStage,
+    loadingPercent,
+    setLoadingProgress,
     error,
     clearError,
     loadDemoCube,
@@ -36,6 +40,27 @@ export function ConnectionModal() {
   const [database, setDatabase] = useState("librerias_atenea");
   const [user, setUser] = useState("postgres");
   const [password, setPassword] = useState("");
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let active = true;
+    let unlisten: (() => void) | undefined;
+    void listen<{ stage: string; percent: number }>("loading-progress", (event) => {
+      if (active) {
+        setLoadingProgress(event.payload.stage, event.payload.percent);
+      }
+    }).then((fn) => {
+      if (active) {
+        unlisten = fn;
+      } else {
+        fn();
+      }
+    });
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, [setLoadingProgress]);
 
   useEffect(() => {
     if (!isConnectionModalOpen || !schema || isConnecting) return;
@@ -160,6 +185,26 @@ export function ConnectionModal() {
         </div>
 
         <div className="p-6">
+          {isConnecting && (
+            <div className="mb-4 rounded-xl border border-[#2F5D8A]/35 bg-[#8EC5FF]/15 p-3.5">
+              <div className="mb-1.5 flex items-center justify-between text-xs font-semibold text-[#14213D]">
+                <span className="flex items-center gap-2">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2F5D8A]" />
+                  <span>{loadingStage ?? "Procesando..."}</span>
+                </span>
+                <span className="font-mono text-[11px] text-[#2F5D8A]">
+                  {loadingPercent}%
+                </span>
+              </div>
+              <div className="h-2 w-full overflow-hidden rounded-full bg-[#E2DED5]">
+                <div
+                  className="h-full rounded-full bg-[#2F5D8A] transition-all duration-300"
+                  style={{ width: `${Math.max(5, Math.min(100, loadingPercent))}%` }}
+                />
+              </div>
+            </div>
+          )}
+
           {error && (
             <div className="mb-4 flex items-start gap-2.5 rounded-lg border border-rose-300 bg-rose-50 p-3 text-xs text-rose-800">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
@@ -415,7 +460,7 @@ export function ConnectionModal() {
                 </div>
                 <div>
                   <div className="text-xs font-bold text-[#14213D]">
-                    Probar Data Warehouse Demo (Atenea Enterprise · 22,000+ filas)
+                    Probar Data Warehouse Demo (Atenea Enterprise · 10,000+ filas)
                   </div>
                   <div className="text-[11px] text-[#4A5568]">
                     2 tablas de hechos (Ventas + Inventario) · 6 dimensiones · jerarquías de 4 niveles

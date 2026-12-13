@@ -1,5 +1,6 @@
 use std::path::PathBuf;
-use tauri::State;
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, State};
 
 use crate::db::postgres::{connect_with_params, DbConnection};
 use crate::olap::introspector::{build_default_cube_config, introspect_schema};
@@ -11,15 +12,39 @@ use crate::olap::query_builder::{
     execute_cube_query, execute_custom_sql as run_custom_sql,
     fetch_dimension_values as query_dimension_values,
 };
-use crate::state::SharedState;
+use crate::state::{SharedEmbeddedPg, SharedState};
 
 const DEMO_SQL: &str = include_str!("../../examples/librerias_atenea_olap.sql");
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LoadingProgress {
+    stage: String,
+    percent: u8,
+}
+
+fn emit_progress(app: &AppHandle, stage: &str, percent: u8) {
+    let _ = app.emit(
+        "loading-progress",
+        LoadingProgress {
+            stage: stage.to_string(),
+            percent,
+        },
+    );
+}
+
 async fn finalize_connection(
+    app: &AppHandle,
     conn: DbConnection,
     warnings: Vec<String>,
     state: &State<'_, SharedState>,
 ) -> Result<LoadSourceResponse, String> {
+    emit_progress(
+        app,
+        "Analizando esquema OLAP (hechos, dimensiones y jerarquías)...",
+        85,
+    );
+
     let schema = introspect_schema(
         &conn.client,
         conn.source_label.clone(),
@@ -38,6 +63,8 @@ async fn finalize_connection(
         guard.cube_config = Some(cube_config.clone());
     }
 
+    emit_progress(app, "Cubo listo", 100);
+
     Ok(LoadSourceResponse {
         schema,
         cube_config,
@@ -45,55 +72,81 @@ async fn finalize_connection(
     })
 }
 
-/// Loads the built-in Librerías Atenea OLAP demo into embedded PostgreSQL in one click.
+/// Loads the built-in Atenea Enterprise DW demo into local PostgreSQL in one click.
 #[tauri::command]
-pub async fn load_demo_cube(state: State<'_, SharedState>) -> Result<LoadSourceResponse, String> {
-    let (conn, warnings) = {
+pub async fn load_demo_cube(
+    app: AppHandle,
+    state: State<'_, SharedState>,
+    embedded_pg: State<'_, SharedEmbeddedPg>,
+) -> Result<LoadSourceResponse, String> {
+    // Drop previous connection first so DROP DATABASE WITH (FORCE) never waits on client sockets.
+    {
         let mut guard = state.lock().await;
-        guard
-            .embedded_pg
-            .load_sql_content(DEMO_SQL, "Demo DW · Atenea Enterprise")
+        guard.connection = None;
+    }
+
+    emit_progress(&app, "Preparando Data Warehouse Demo...", 5);
+
+    let (conn, warnings) = {
+        let mut pg_guard = embedded_pg.lock().await;
+        pg_guard
+            .load_sql_content_with_progress(
+                DEMO_SQL,
+                "Demo DW · Atenea Enterprise",
+                |stage, pct| emit_progress(&app, stage, pct),
+            )
             .await
             .map_err(|e| e.to_string())?
     };
 
-    finalize_connection(conn, warnings, &state).await
+    finalize_connection(&app, conn, warnings, &state).await
 }
 
-/// Loads a raw `.sql` file into an isolated embedded PostgreSQL database and introspects its OLAP schema.
+/// Loads a raw `.sql` file into an isolated local PostgreSQL database and introspects its OLAP schema.
 #[tauri::command]
 pub async fn load_sql_file(
+    app: AppHandle,
     path: String,
     state: State<'_, SharedState>,
+    embedded_pg: State<'_, SharedEmbeddedPg>,
 ) -> Result<LoadSourceResponse, String> {
     let sql_path = PathBuf::from(&path);
     if !sql_path.exists() {
         return Err(format!("El archivo no existe: {path}"));
     }
 
-    let (conn, warnings) = {
+    {
         let mut guard = state.lock().await;
-        guard
-            .embedded_pg
-            .load_sql_file(&sql_path)
+        guard.connection = None;
+    }
+
+    emit_progress(&app, "Preparando script SQL...", 5);
+
+    let (conn, warnings) = {
+        let mut pg_guard = embedded_pg.lock().await;
+        pg_guard
+            .load_sql_file_with_progress(&sql_path, |stage, pct| emit_progress(&app, stage, pct))
             .await
             .map_err(|e| e.to_string())?
     };
 
-    finalize_connection(conn, warnings, &state).await
+    finalize_connection(&app, conn, warnings, &state).await
 }
 
 /// Connects to an external or local PostgreSQL server and introspects its OLAP schema.
 #[tauri::command]
 pub async fn connect_postgres(
+    app: AppHandle,
     params: PostgresConnectionParams,
     state: State<'_, SharedState>,
 ) -> Result<LoadSourceResponse, String> {
+    emit_progress(&app, "Conectando al servidor PostgreSQL...", 30);
+
     let conn = connect_with_params(&params)
         .await
         .map_err(|e| e.to_string())?;
 
-    finalize_connection(conn, Vec::new(), &state).await
+    finalize_connection(&app, conn, Vec::new(), &state).await
 }
 
 /// Returns the active `CubeConfig` cached in application state.

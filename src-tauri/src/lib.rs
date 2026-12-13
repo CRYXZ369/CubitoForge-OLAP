@@ -8,7 +8,8 @@ use std::sync::Arc;
 use tauri::Manager;
 use tokio::sync::Mutex;
 
-use state::{AppState, SharedState};
+use db::embedded::EmbeddedPostgresManager;
+use state::{AppState, SharedEmbeddedPg, SharedState};
 
 fn install_panic_logger() {
     let previous = std::panic::take_hook();
@@ -29,11 +30,22 @@ fn install_panic_logger() {
 pub fn run() {
     install_panic_logger();
     let shared_state: SharedState = Arc::new(Mutex::new(AppState::default()));
+    let shared_embedded: SharedEmbeddedPg = Arc::new(Mutex::new(EmbeddedPostgresManager::new()));
 
     let app = tauri::Builder::default()
         .manage(shared_state)
+        .manage(shared_embedded)
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
+        .setup(|app| {
+            // Pre-warm embedded PostgreSQL in background while user opens connection modal.
+            let embedded = app.state::<SharedEmbeddedPg>().inner().clone();
+            tauri::async_runtime::spawn(async move {
+                let mut guard = embedded.lock().await;
+                let _ = guard.ensure_started().await;
+            });
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             commands::load_demo_cube,
             commands::load_sql_file,
@@ -49,10 +61,10 @@ pub fn run() {
 
     app.run(|app_handle, event| {
         if let tauri::RunEvent::Exit = event {
-            let shared = app_handle.state::<SharedState>().inner().clone();
+            let embedded = app_handle.state::<SharedEmbeddedPg>().inner().clone();
             tauri::async_runtime::block_on(async move {
-                let mut guard = shared.lock().await;
-                guard.embedded_pg.shutdown().await;
+                let mut guard = embedded.lock().await;
+                guard.shutdown().await;
             });
         }
     });

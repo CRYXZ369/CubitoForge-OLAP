@@ -1,34 +1,36 @@
 -- ============================================================================
 -- CubitoForge OLAP — Enterprise Retail & Omnichannel Data Warehouse Demo
--- Modelo Copo de Nieve / Constelación de Hechos (22,032 filas de hechos)
---   • 2 Tablas de Hechos: dw.fact_ventas (18,000) + dw.fact_inventario_mensual (4,032)
+-- Modelo Copo de Nieve / Constelación de Hechos (10,016 filas de hechos)
+--   • 2 Tablas de Hechos: dw.fact_ventas (8,000) + dw.fact_inventario_mensual (2,016)
 --   • 6 Dimensiones con jerarquías de hasta 4 niveles (Geografía, Producto, Tiempo, Canal, Segmento, Promoción)
---   • 10 KPIs financieros y operativos listos para Roll-up, Drill-down, Slice, Dice y Pivot
+--   • 10 KPIs financieros y operativos optimizados con UNLOGGED + transacción única
 -- ============================================================================
+
+BEGIN;
 
 CREATE SCHEMA IF NOT EXISTS dw;
 
 -- ----------------------------------------------------------------------------
 -- 1. DIMENSIÓN GEOGRAFÍA (4 niveles: País -> Región -> Ciudad -> Sucursal)
 -- ----------------------------------------------------------------------------
-CREATE TABLE dw.dim_pais (
+CREATE UNLOGGED TABLE dw.dim_pais (
     id_pais INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     nombre  VARCHAR(60) NOT NULL UNIQUE
 );
 
-CREATE TABLE dw.dim_region (
+CREATE UNLOGGED TABLE dw.dim_region (
     id_region INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     id_pais   INTEGER NOT NULL REFERENCES dw.dim_pais(id_pais),
     nombre    VARCHAR(60) NOT NULL UNIQUE
 );
 
-CREATE TABLE dw.dim_ciudad (
+CREATE UNLOGGED TABLE dw.dim_ciudad (
     id_ciudad INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     id_region INTEGER NOT NULL REFERENCES dw.dim_region(id_region),
     nombre    VARCHAR(80) NOT NULL UNIQUE
 );
 
-CREATE TABLE dw.dim_sucursal (
+CREATE UNLOGGED TABLE dw.dim_sucursal (
     id_sucursal INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     id_ciudad   INTEGER NOT NULL REFERENCES dw.dim_ciudad(id_ciudad),
     nombre      VARCHAR(80) NOT NULL UNIQUE,
@@ -38,24 +40,24 @@ CREATE TABLE dw.dim_sucursal (
 -- ----------------------------------------------------------------------------
 -- 2. DIMENSIÓN PRODUCTO (4 niveles: Línea -> Categoría -> Subcategoría -> SKU)
 -- ----------------------------------------------------------------------------
-CREATE TABLE dw.dim_linea (
+CREATE UNLOGGED TABLE dw.dim_linea (
     id_linea INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     nombre   VARCHAR(60) NOT NULL UNIQUE
 );
 
-CREATE TABLE dw.dim_categoria (
+CREATE UNLOGGED TABLE dw.dim_categoria (
     id_categoria INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     id_linea     INTEGER NOT NULL REFERENCES dw.dim_linea(id_linea),
     nombre       VARCHAR(80) NOT NULL UNIQUE
 );
 
-CREATE TABLE dw.dim_subcategoria (
+CREATE UNLOGGED TABLE dw.dim_subcategoria (
     id_subcategoria INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     id_categoria    INTEGER NOT NULL REFERENCES dw.dim_categoria(id_categoria),
     nombre          VARCHAR(80) NOT NULL UNIQUE
 );
 
-CREATE TABLE dw.dim_producto (
+CREATE UNLOGGED TABLE dw.dim_producto (
     id_producto     INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     id_subcategoria INTEGER NOT NULL REFERENCES dw.dim_subcategoria(id_subcategoria),
     sku             VARCHAR(24) NOT NULL UNIQUE,
@@ -67,17 +69,17 @@ CREATE TABLE dw.dim_producto (
 -- ----------------------------------------------------------------------------
 -- 3. DIMENSIONES DE CANAL, SEGMENTO Y PROMOCIÓN
 -- ----------------------------------------------------------------------------
-CREATE TABLE dw.dim_canal (
+CREATE UNLOGGED TABLE dw.dim_canal (
     id_canal INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     nombre   VARCHAR(50) NOT NULL UNIQUE
 );
 
-CREATE TABLE dw.dim_segmento (
+CREATE UNLOGGED TABLE dw.dim_segmento (
     id_segmento INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     nombre      VARCHAR(50) NOT NULL UNIQUE
 );
 
-CREATE TABLE dw.dim_promocion (
+CREATE UNLOGGED TABLE dw.dim_promocion (
     id_promocion  INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     nombre        VARCHAR(60) NOT NULL UNIQUE,
     pct_descuento NUMERIC(5, 2) NOT NULL
@@ -86,7 +88,7 @@ CREATE TABLE dw.dim_promocion (
 -- ----------------------------------------------------------------------------
 -- 4. TABLAS DE HECHOS (Constelación de Hechos: Ventas + Inventario Mensual)
 -- ----------------------------------------------------------------------------
-CREATE TABLE dw.fact_ventas (
+CREATE UNLOGGED TABLE dw.fact_ventas (
     id_venta        BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     fecha_venta     DATE NOT NULL,
     id_sucursal     INTEGER NOT NULL,
@@ -107,7 +109,7 @@ CREATE TABLE dw.fact_ventas (
     CONSTRAINT fk_05_promocion FOREIGN KEY (id_promocion) REFERENCES dw.dim_promocion(id_promocion)
 );
 
-CREATE TABLE dw.fact_inventario_mensual (
+CREATE UNLOGGED TABLE dw.fact_inventario_mensual (
     id_snapshot      BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     fecha_corte      DATE NOT NULL,
     id_sucursal      INTEGER NOT NULL,
@@ -260,7 +262,7 @@ INSERT INTO dw.dim_promocion (nombre, pct_descuento) VALUES
     ('Feria del Libro',  15.00);
 
 -- ----------------------------------------------------------------------------
--- 6. POBLADO DE 18,000 VENTAS DETERMINISTAS (2024-01-01 a 2026-12-31)
+-- 6. POBLADO DE 8,000 VENTAS DETERMINISTAS (2024-01-01 a 2026-12-31)
 -- ----------------------------------------------------------------------------
 WITH raw_events AS (
     SELECT
@@ -276,7 +278,7 @@ WITH raw_events AS (
             WHEN (n % 10) IN (7, 8)          THEN 3
             ELSE 4
         END                                                         AS id_promocion
-    FROM generate_series(1, 18000) AS g(n)
+    FROM generate_series(1, 8000) AS g(n)
 ),
 enriched AS (
     SELECT
@@ -336,13 +338,13 @@ SELECT
 FROM calc;
 
 -- ----------------------------------------------------------------------------
--- 7. POBLADO DE 4,032 SNAPSHOTS DE INVENTARIO MENSUAL (12 meses x 14 suc x 24 prod)
+-- 7. POBLADO DE 2,016 SNAPSHOTS DE INVENTARIO (6 meses 2026 x 14 suc x 24 prod)
 -- ----------------------------------------------------------------------------
 INSERT INTO dw.fact_inventario_mensual (
     fecha_corte, id_sucursal, id_producto, stock_disponible, stock_minimo, valor_inventario, dias_cobertura
 )
 SELECT
-    (DATE '2026-01-01' + ((m.idx + 1) || ' months')::interval - interval '1 day')::date AS fecha_corte,
+    (DATE '2026-07-01' + ((m.idx + 1) || ' months')::interval - interval '1 day')::date AS fecha_corte,
     s.id_sucursal,
     p.id_producto,
     (12 + ((s.id_sucursal * 7 + p.id_producto * 5 + m.idx * 11) % 65))::integer        AS stock_disponible,
@@ -355,33 +357,18 @@ SELECT
         (8.0 + ((s.id_sucursal * 3 + p.id_producto * 2 + m.idx * 5) % 42))::numeric,
         1
     )                                                                                  AS dias_cobertura
-FROM generate_series(0, 11) AS m(idx)
+FROM generate_series(0, 5) AS m(idx)
 CROSS JOIN dw.dim_sucursal s
 CROSS JOIN dw.dim_producto p;
 
 -- ----------------------------------------------------------------------------
--- 8. ÍNDICES DE DATA WAREHOUSE Y ESTADÍSTICAS
+-- 8. ÍNDICES CLAVE Y ESTADÍSTICAS
 -- ----------------------------------------------------------------------------
-CREATE INDEX idx_fv_fecha      ON dw.fact_ventas (fecha_venta);
-CREATE INDEX idx_fv_sucursal   ON dw.fact_ventas (id_sucursal);
-CREATE INDEX idx_fv_producto   ON dw.fact_ventas (id_producto);
-CREATE INDEX idx_fv_canal      ON dw.fact_ventas (id_canal);
-CREATE INDEX idx_fv_segmento   ON dw.fact_ventas (id_segmento);
-CREATE INDEX idx_fv_promocion  ON dw.fact_ventas (id_promocion);
-CREATE INDEX idx_inv_fecha     ON dw.fact_inventario_mensual (fecha_corte);
-CREATE INDEX idx_inv_sucursal  ON dw.fact_inventario_mensual (id_sucursal);
-CREATE INDEX idx_inv_producto  ON dw.fact_inventario_mensual (id_producto);
+CREATE INDEX idx_fv_fecha    ON dw.fact_ventas (fecha_venta);
+CREATE INDEX idx_fv_sucursal ON dw.fact_ventas (id_sucursal);
+CREATE INDEX idx_fv_producto ON dw.fact_ventas (id_producto);
 
-ANALYZE dw.dim_pais;
-ANALYZE dw.dim_region;
-ANALYZE dw.dim_ciudad;
-ANALYZE dw.dim_sucursal;
-ANALYZE dw.dim_linea;
-ANALYZE dw.dim_categoria;
-ANALYZE dw.dim_subcategoria;
-ANALYZE dw.dim_producto;
-ANALYZE dw.dim_canal;
-ANALYZE dw.dim_segmento;
-ANALYZE dw.dim_promocion;
+COMMIT;
+
 ANALYZE dw.fact_ventas;
 ANALYZE dw.fact_inventario_mensual;

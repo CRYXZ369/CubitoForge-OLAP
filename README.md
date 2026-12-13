@@ -78,7 +78,7 @@ Descarga el instalador correspondiente a tu sistema operativo desde [**GitHub Re
 
 Al abrir la aplicación verás tres formas de comenzar de inmediato:
 
-1. **Data Warehouse Demo en 1 clic *(recomendado para probar)***: pulsa **"Probar Data Warehouse Demo (Atenea Enterprise · 22,000+ filas)"**. Carga automáticamente [examples/librerias_atenea_olap.sql](examples/librerias_atenea_olap.sql) con 2 tablas de hechos (`dw.fact_ventas` con 18,000 ventas y `dw.fact_inventario_mensual` con 4,032 snapshots), 6 dimensiones, jerarquías de 4 niveles (`País → Región → Ciudad → Sucursal`, `Línea → Categoría → Subcategoría → Producto`, `Año → Trimestre → Mes → Día`) y 10 KPIs financieros/operativos.
+1. **Data Warehouse Demo en 1 clic *(recomendado para probar)***: pulsa **"Probar Data Warehouse Demo (Atenea Enterprise · 10,000+ filas)"**. Carga automáticamente [examples/librerias_atenea_olap.sql](examples/librerias_atenea_olap.sql) con 2 tablas de hechos (`dw.fact_ventas` con 8,000 ventas y `dw.fact_inventario_mensual` con 2,016 snapshots), 6 dimensiones, jerarquías de 4 niveles (`País → Región → Ciudad → Sucursal`, `Línea → Categoría → Subcategoría → Producto`, `Año → Trimestre → Mes → Día`) y 10 KPIs financieros/operativos.
 2. **Importar tu propio archivo `.sql`**: selecciona cualquier script de PostgreSQL (aunque incluya `\c`, `\dt` o `CREATE/DROP DATABASE`); CubitoForge lo ejecuta en una base limpia dentro de PostgreSQL embebido.
 3. **Conectar a PostgreSQL existente**: conéctate mediante URI o `host / puerto / base / usuario / contraseña` a tu servidor local o remoto.
 
@@ -151,7 +151,7 @@ npm run tauri build                              # Generar instaladores nativos
 │   ├── ci.yml                        # CI en Ubuntu + Windows (npm run build + cargo test/check)
 │   └── release.yml                   # Releases automáticas (.exe, .msi, .deb, .rpm, .AppImage)
 ├── examples/
-│   └── librerias_atenea_olap.sql     # Demo Enterprise DW (22,032 filas, 2 hechos, 6 dims) embebida
+│   └── librerias_atenea_olap.sql     # Demo Enterprise DW (10,016 filas, 2 hechos, 6 dims) embebida
 ├── scripts/
 │   ├── setup-linux.sh                # Instalador de dependencias para Ubuntu/Debian/Fedora
 │   └── setup-windows.ps1             # Verificador de entorno para Windows
